@@ -258,10 +258,11 @@ export default function IntakeForm({ departmentCode }) {
         setMode('attach');
         setExistingId(body.data.exactMatch.id);
         setAcceptPhone(body.data.status !== 'EXACT_PHONE_CHANGE');
-      } else if (body.data.status === 'CNIC_NAME_CONFLICT') {
+      } else if (body.data.status === 'CNIC_NAME_CONFLICT' && body.data.cnicConflict?.id) {
+        // Same CNIC = same patient even if the name differs — attach without blocking submit.
         setMode('attach');
         setExistingId(body.data.cnicConflict.id);
-        setConflictOpen(true);
+        applyMatch({ ...body.data.cnicConflict, fullName: values.fullName });
       } else if (body.data.status === 'PHONE_CONFLICT') {
         setMode('new');
         setExistingId('');
@@ -270,7 +271,8 @@ export default function IntakeForm({ departmentCode }) {
         setMode('new');
         setExistingId('');
       }
-      if (body.data.crossDepartmentCandidate?.canAutoLink) {
+      if (body.data.crossDepartmentCandidate) {
+        // Same CNIC in Skin/Surgery = same person; link even when the name is different.
         setLinkIdentity(true);
         fillKnownDetails(body.data.crossDepartmentCandidate);
       }
@@ -325,8 +327,8 @@ export default function IntakeForm({ departmentCode }) {
       mode: submitMode === 'attach' && matchedId ? 'attach' : 'new',
       existingPatientId: submitMode === 'attach' && matchedId ? matchedId : undefined,
       acknowledgePhoneConflict: ackConflict,
-      confirmIdentityLink: linkIdentity || Boolean(identity?.crossDepartmentCandidate?.canAutoLink),
-      acceptPhoneUpdate: acceptPhone || identity?.status === 'EXACT_PHONE_CHANGE' || Boolean(identity?.exactMatch),
+      confirmIdentityLink: linkIdentity || Boolean(identity?.crossDepartmentCandidate),
+      acceptPhoneUpdate: acceptPhone || identity?.status === 'EXACT_PHONE_CHANGE' || Boolean(identity?.exactMatch) || Boolean(identity?.cnicConflict),
       policyVersionId: policy.versionId,
       policyAcknowledged: true,
       patient: {
@@ -582,10 +584,11 @@ export default function IntakeForm({ departmentCode }) {
               )}
               {identity?.crossDepartmentCandidate && (
                 <label className="flex items-start gap-2 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-950">
-                  <input type="checkbox" className="mt-1" checked={linkIdentity} onChange={(event) => setLinkIdentity(event.target.checked)} disabled={!identity.crossDepartmentCandidate.canAutoLink} />
+                  <input type="checkbox" className="mt-1" checked={linkIdentity} onChange={(event) => setLinkIdentity(event.target.checked)} />
                   <span>
-                    Same person. {identity.crossDepartmentCandidate.departmentCode} appointment {identity.crossDepartmentCandidate.patientCode} uses this name, CNIC, and mobile number.
-                    {identity.crossDepartmentCandidate.canAutoLink ? ' Both appointments stay on one person. The saved details were copied into this form.' : ' The name or mobile number differs, so an administrator must link them.'}
+                    Same CNIC as {identity.crossDepartmentCandidate.departmentCode} patient {identity.crossDepartmentCandidate.patientCode}
+                    {identity.crossDepartmentCandidate.fullName ? ` (${identity.crossDepartmentCandidate.fullName})` : ''}.
+                    Treated as the same person even if the name differs. Both department IDs stay linked in medical history.
                   </span>
                 </label>
               )}
@@ -627,10 +630,9 @@ export default function IntakeForm({ departmentCode }) {
         )}
         {identity?.status === 'CNIC_NAME_CONFLICT' && (
           <div className="space-y-3 text-sm">
-            <p>This CNIC already belongs to an existing patient. Continue to attach this new visit to that record. No correction reason is required.</p>
+            <p>This CNIC already belongs to an existing patient. The visit will be attached to that record — the name does not need to match.</p>
             <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setConflictOpen(false)}>Close</Button>
-              <Button onClick={() => { setMode('attach'); if (identity?.cnicConflict?.id) setExistingId(identity.cnicConflict.id); setConflictOpen(false); }}>Attach to existing patient</Button>
+              <Button onClick={() => { setMode('attach'); if (identity?.cnicConflict?.id) setExistingId(identity.cnicConflict.id); setConflictOpen(false); }}>Continue</Button>
             </div>
           </div>
         )}
