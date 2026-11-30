@@ -7,7 +7,7 @@ import { Badge, Button, Field, PageHeader, Spinner, TextArea, TextInput, statusT
 import DocumentPanel from '../documents/DocumentPanel.jsx';
 import VoiceDocumentation from '../voice/VoiceDocumentation.jsx';
 
-const tabs = ['Overview', 'Patient profile', 'Medical history', 'Documents', 'Prescriptions', 'Clinical remarks', 'Voice'];
+const tabs = ['Overview', 'Patient profile', 'Medical history', 'Documents', 'Prescriptions', 'Clinical remarks'];
 
 function prettyStatus(status) {
   return String(status || '—').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -23,12 +23,8 @@ export default function SubmissionRecord({ id }) {
   const [doctorId, setDoctorId] = useState('');
   const [reason, setReason] = useState('');
   const [medicines, setMedicines] = useState([{ name: '', dose: '', frequency: '', duration: '', instructions: '' }]);
-  const [categories, setCategories] = useState([]);
-  const [selectedCategories, setSelectedCategories] = useState([]);
-  const [notes, setNotes] = useState('');
   const [rxDate, setRxDate] = useState(clinicToday);
   const [editingRx, setEditingRx] = useState(null);
-  const [editingRemark, setEditingRemark] = useState(null);
   const [historyId, setHistoryId] = useState(null);
 
   function applyRecord(body) {
@@ -59,11 +55,6 @@ export default function SubmissionRecord({ id }) {
       staleTime: 15_000,
     }).then((body) => { if (active) applyRecord(body); }).catch((error) => { if (active) toast.error(errorMessage(error)); });
     queryClient.fetchQuery({
-      queryKey: ['master-data', 'REMARK_CATEGORY'],
-      queryFn: () => api.get('/master-data', { type: 'REMARK_CATEGORY', active: 'true' }),
-      staleTime: 5 * 60_000,
-    }).then((body) => { if (active) setCategories(body.data); }).catch(() => {});
-    queryClient.fetchQuery({
       queryKey: ['directory-doctors'],
       queryFn: () => api.get('/directory/doctors', { limit: '100' }),
       staleTime: 5 * 60_000,
@@ -74,7 +65,7 @@ export default function SubmissionRecord({ id }) {
   if (!record) return <Spinner label="Opening record" />;
   const { submission, patient, capabilities } = record;
   const visibleTabs = tabs.filter((item) => {
-    if (item === 'Prescriptions' || item === 'Clinical remarks' || item === 'Voice') return capabilities.canViewClinical;
+    if (item === 'Prescriptions' || item === 'Clinical remarks') return capabilities.canViewClinical;
     return true;
   });
 
@@ -108,22 +99,9 @@ export default function SubmissionRecord({ id }) {
     try {
       if (editingRx) await api.post(`/prescriptions/${editingRx}/versions`, payload);
       else await api.post(`/submissions/${id}/prescriptions`, payload);
-      toast.success(editingRx ? 'Prescription version saved' : 'Prescription saved');
+      toast.success(editingRx ? 'Prescription updated' : 'Prescription saved');
       setEditingRx(null);
       setMedicines([{ name: '', dose: '', frequency: '', duration: '', instructions: '' }]);
-      await load();
-    } catch (error) { toast.error(errorMessage(error)); }
-  }
-
-  async function saveClinical(event) {
-    event.preventDefault();
-    const payload = { categories: selectedCategories, notes };
-    try {
-      if (editingRemark) await api.post(`/remarks/${editingRemark}/versions`, payload);
-      else await api.post(`/submissions/${id}/remarks`, payload);
-      toast.success(editingRemark ? 'Remark version saved' : 'Remark saved');
-      setEditingRemark(null);
-      setNotes('');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -366,46 +344,6 @@ export default function SubmissionRecord({ id }) {
       )}
 
       {tab === 'Clinical remarks' && (
-        <section className="space-y-4">
-          {capabilities.canEditClinical && (
-            <form className="card space-y-3 p-5" onSubmit={saveClinical}>
-              <h2 className="font-bold">{editingRemark ? 'Update clinical remark' : 'New clinical remark'}</h2>
-              <div className="flex flex-wrap gap-3 text-sm">
-                {categories.map((category) => (
-                  <label key={category.value} className="flex items-center gap-2">
-                    <input type="checkbox" checked={selectedCategories.includes(category.value)} onChange={(event) => setSelectedCategories((current) => event.target.checked ? [...current, category.value] : current.filter((value) => value !== category.value))} />
-                    {category.label}
-                  </label>
-                ))}
-              </div>
-              <TextArea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Clinical notes" />
-              <Button type="submit">Save remark</Button>
-            </form>
-          )}
-          {!capabilities.canEditClinical && !record.remarks.length && (
-            <p className="card p-5 text-base font-bold text-slate-600">No clinical remarks yet. The assigned doctor can add them here.</p>
-          )}
-          {capabilities.canEditClinical && !record.remarks.length && (
-            <p className="text-sm font-bold text-slate-500">No clinical remarks saved for this visit yet.</p>
-          )}
-          {record.remarks.map((remarkItem) => (
-            <article key={remarkItem.id} className="card p-5 text-sm">
-              <div className="flex items-center justify-between">
-                <h3 className="font-bold">{remarkItem.doctorName}</h3>
-                {remarkItem.canEdit && <Button size="sm" onClick={() => { setEditingRemark(remarkItem.id); setNotes(remarkItem.versions[0].notes); setSelectedCategories(remarkItem.versions[0].categories); }}>Update note</Button>}
-              </div>
-              {remarkItem.versions.map((version) => (
-                <div key={version.id} className="mt-3 rounded-xl bg-slate-50 p-3">
-                  <p className="font-bold">{version.categoryLabels?.join(', ')} · {formatWhen(version.createdAt)}{version.versionNumber === remarkItem.currentVersion ? ' · Current' : ' · Earlier note'}</p>
-                  <p className="mt-1">{version.notes}</p>
-                </div>
-              ))}
-            </article>
-          ))}
-        </section>
-      )}
-
-      {tab === 'Voice' && (
         <VoiceDocumentation
           submissionId={id}
           canEdit={capabilities.canEditClinical}
