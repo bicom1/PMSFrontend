@@ -510,7 +510,18 @@ export default function IntakeForm({ departmentCode }) {
             value={watch(field.key) ? String(watch(field.key)) : ''}
             onChange={(value) => setValue(field.key, value, { shouldValidate: true })}
             error={errors[field.key]?.message}
-            placeholder={field.placeholder || (field.fieldType === 'doctor' ? 'Select doctor' : field.fieldType === 'procedure' ? 'Select procedure' : field.key === 'referredBy' ? 'Select referral source' : field.label)}
+            placeholder={field.placeholder || (
+              field.fieldType === 'doctor' ? 'Select doctor'
+                : field.fieldType === 'procedure' ? 'Select procedure'
+                  : field.key === 'referredBy' ? 'Select referral source'
+                    : field.key === 'anesthesiaType' ? 'Select anesthesia type'
+                      : field.key === 'diet' ? 'Select diet'
+                        : field.key === 'bloodTestStatus' ? 'Select blood test status'
+                          : field.key === 'locationOfSurgery' ? 'Select location of surgery'
+                            : field.key === 'mri' ? 'Select MRI status'
+                              : field.key === 'followUpSessions' ? 'Select follow-up sessions'
+                                : `Select ${String(field.label || '').toLowerCase()}`
+            )}
           />
           {field.key === 'occupation' && catalog.occupations?.find((item) => item.value === occupation)?.allowOther && (
             <Field label="Other occupation"><TextInput {...register('occupationOther')} /></Field>

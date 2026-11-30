@@ -33,6 +33,23 @@ export default function SubmissionRecord({ id }) {
   const [rxDate, setRxDate] = useState(clinicToday);
   const [editingRx, setEditingRx] = useState(null);
   const [historyId, setHistoryId] = useState(null);
+  const [surgeryForm, setSurgeryForm] = useState({
+    anesthesiaType: '',
+    diet: '',
+    bloodTestStatus: '',
+    locationOfSurgery: '',
+    mri: '',
+    surgeryCost: '',
+    followUpSessions: '',
+    anyOther: '',
+  });
+  const [surgeryOptions, setSurgeryOptions] = useState({
+    ANESTHESIA_TYPE: [],
+    DIET: [],
+    BLOOD_TEST_STATUS: [],
+    SURGERY_LOCATION: [],
+    MRI_STATUS: [],
+  });
 
   function applyRecord(body) {
     setRecord(body.data);
@@ -42,6 +59,17 @@ export default function SubmissionRecord({ id }) {
     setReferredBy(body.data.submission.referredBy || '');
     setReferredByOther(body.data.submission.referredByOther || '');
     setFormDate(body.data.submission.formDate || '');
+    const surgery = body.data.surgeryDetails || {};
+    setSurgeryForm({
+      anesthesiaType: surgery.anesthesiaType || '',
+      diet: surgery.diet || '',
+      bloodTestStatus: surgery.bloodTestStatus || '',
+      locationOfSurgery: surgery.locationOfSurgery || '',
+      mri: surgery.mri || '',
+      surgeryCost: surgery.surgeryCost == null ? '' : String(surgery.surgeryCost),
+      followUpSessions: surgery.followUpSessions == null ? '' : String(surgery.followUpSessions),
+      anyOther: surgery.anyOther || '',
+    });
   }
 
   async function load() {
@@ -100,6 +128,16 @@ export default function SubmissionRecord({ id }) {
       if (!active) return;
       setReferrals(Array.isArray(body.data) ? body.data : []);
     }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load referral sources'); });
+    Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => (
+      queryClient.fetchQuery({
+        queryKey: ['master-data', type],
+        queryFn: () => api.get('/master-data', { type, active: 'true' }),
+        staleTime: 5 * 60_000,
+      }).then((body) => [type, Array.isArray(body.data) ? body.data : []])
+    ))).then((entries) => {
+      if (!active) return;
+      setSurgeryOptions(Object.fromEntries(entries));
+    }).catch(() => {});
     return () => { active = false; };
   }, [id, queryClient, toast]);
 
@@ -134,6 +172,26 @@ export default function SubmissionRecord({ id }) {
   const referralOptions = useMemo(
     () => (referrals || []).map((item) => ({ value: String(item.value), label: item.label })),
     [referrals],
+  );
+  const anesthesiaOptions = useMemo(
+    () => (surgeryOptions.ANESTHESIA_TYPE || []).map((item) => ({ value: String(item.value), label: item.label })),
+    [surgeryOptions],
+  );
+  const dietOptions = useMemo(
+    () => (surgeryOptions.DIET || []).map((item) => ({ value: String(item.value), label: item.label })),
+    [surgeryOptions],
+  );
+  const bloodTestOptions = useMemo(
+    () => (surgeryOptions.BLOOD_TEST_STATUS || []).map((item) => ({ value: String(item.value), label: item.label })),
+    [surgeryOptions],
+  );
+  const locationOptions = useMemo(
+    () => (surgeryOptions.SURGERY_LOCATION || []).map((item) => ({ value: String(item.value), label: item.label })),
+    [surgeryOptions],
+  );
+  const mriOptions = useMemo(
+    () => (surgeryOptions.MRI_STATUS || []).map((item) => ({ value: String(item.value), label: item.label })),
+    [surgeryOptions],
   );
 
   if (!record) return <Spinner label="Opening record" />;
@@ -190,6 +248,23 @@ export default function SubmissionRecord({ id }) {
     try {
       await api.patch(`/submissions/${id}/operational-remark`, { text: remark });
       toast.success('Operational remark saved');
+      await load();
+    } catch (error) { toast.error(errorMessage(error)); }
+  }
+
+  async function saveSurgeryDetails() {
+    try {
+      await api.patch(`/submissions/${id}/surgery-details`, {
+        anesthesiaType: surgeryForm.anesthesiaType || '',
+        diet: surgeryForm.diet || '',
+        bloodTestStatus: surgeryForm.bloodTestStatus || '',
+        locationOfSurgery: surgeryForm.locationOfSurgery || '',
+        mri: surgeryForm.mri || '',
+        surgeryCost: surgeryForm.surgeryCost === '' ? null : Number(surgeryForm.surgeryCost),
+        followUpSessions: surgeryForm.followUpSessions === '' ? null : Number(surgeryForm.followUpSessions),
+        anyOther: surgeryForm.anyOther || '',
+      });
+      toast.success('Surgery department details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -362,6 +437,110 @@ export default function SubmissionRecord({ id }) {
               </div>
             </section>
           </div>
+
+          {(submission.department === 'SURGERY' || record.surgeryDetails || capabilities.canEditSurgeryDetails) && (
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><FileText size={20} /></span>
+                <div>
+                  <h2 className="text-xl font-bold text-ink-900">Department details</h2>
+                  <p className="text-base font-bold text-slate-600">
+                    {capabilities.canEditSurgeryDetails
+                      ? 'Fill or update surgery fields here if they were skipped at intake'
+                      : 'Surgery department details for this visit'}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-4 p-5">
+                {capabilities.canEditSurgeryDetails ? (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <SearchableSelect
+                      label="Anesthesia type"
+                      placeholder="Select anesthesia type"
+                      value={surgeryForm.anesthesiaType}
+                      onChange={(value) => setSurgeryForm((current) => ({ ...current, anesthesiaType: value ? String(value) : '' }))}
+                      options={anesthesiaOptions}
+                      allowCustom
+                    />
+                    <SearchableSelect
+                      label="Diet"
+                      placeholder="Select diet"
+                      value={surgeryForm.diet}
+                      onChange={(value) => setSurgeryForm((current) => ({ ...current, diet: value ? String(value) : '' }))}
+                      options={dietOptions}
+                      allowCustom
+                    />
+                    <SearchableSelect
+                      label="Blood test status"
+                      placeholder="Select blood test status"
+                      value={surgeryForm.bloodTestStatus}
+                      onChange={(value) => setSurgeryForm((current) => ({ ...current, bloodTestStatus: value ? String(value) : '' }))}
+                      options={bloodTestOptions}
+                      allowCustom
+                    />
+                    <SearchableSelect
+                      label="Location of surgery"
+                      placeholder="Select location of surgery"
+                      value={surgeryForm.locationOfSurgery}
+                      onChange={(value) => setSurgeryForm((current) => ({ ...current, locationOfSurgery: value ? String(value) : '' }))}
+                      options={locationOptions}
+                      allowCustom
+                    />
+                    <SearchableSelect
+                      label="MRI"
+                      placeholder="Select MRI status"
+                      value={surgeryForm.mri}
+                      onChange={(value) => setSurgeryForm((current) => ({ ...current, mri: value ? String(value) : '' }))}
+                      options={mriOptions}
+                      allowCustom
+                    />
+                    <Field label="Surgery cost">
+                      <TextInput
+                        type="number"
+                        min="0"
+                        step="1"
+                        value={surgeryForm.surgeryCost}
+                        onChange={(event) => setSurgeryForm((current) => ({ ...current, surgeryCost: event.target.value }))}
+                        placeholder="Enter surgery cost"
+                      />
+                    </Field>
+                    <Field label="Follow-up sessions">
+                      <TextInput
+                        type="number"
+                        min="0"
+                        max="500"
+                        step="1"
+                        value={surgeryForm.followUpSessions}
+                        onChange={(event) => setSurgeryForm((current) => ({ ...current, followUpSessions: event.target.value }))}
+                        placeholder="Select follow-up sessions"
+                      />
+                    </Field>
+                    <div className="md:col-span-2">
+                      <Field label="Any other">
+                        <TextArea
+                          value={surgeryForm.anyOther}
+                          onChange={(event) => setSurgeryForm((current) => ({ ...current, anyOther: event.target.value }))}
+                          placeholder="Any other notes"
+                        />
+                      </Field>
+                    </div>
+                    <div className="md:col-span-2">
+                      <Button onClick={saveSurgeryDetails}>Save department details</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {[['Anesthesia type', record.surgeryDetails?.anesthesiaTypeLabel], ['Diet', record.surgeryDetails?.dietLabel], ['Blood test status', record.surgeryDetails?.bloodTestStatusLabel], ['Location of surgery', record.surgeryDetails?.locationOfSurgeryLabel], ['MRI', record.surgeryDetails?.mriLabel], ['Surgery cost', record.surgeryDetails?.surgeryCost], ['Follow-up sessions', record.surgeryDetails?.followUpSessions], ['Any other', record.surgeryDetails?.anyOther]].map(([label, value]) => (
+                      <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
+                        <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
+                        <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </div>
       )}
 
@@ -372,7 +551,7 @@ export default function SubmissionRecord({ id }) {
           ))}
           {record.surgeryDetails && <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
             <p className="md:col-span-2 text-sm text-amber-800">Surgery fields are provisional pending clinic confirmation. Cost is not a payment.</p>
-            {[['Anesthesia', record.surgeryDetails.anesthesiaTypeLabel], ['Diet', record.surgeryDetails.dietLabel], ['Blood test', record.surgeryDetails.bloodTestStatusLabel], ['Location', record.surgeryDetails.locationOfSurgeryLabel], ['MRI', record.surgeryDetails.mriLabel], ['Cost', record.surgeryDetails.surgeryCost], ['Follow-up sessions', record.surgeryDetails.followUpSessions], ['Any other', record.surgeryDetails.anyOther]].map(([label, value]) => <div key={label}><p className="text-slate-400">{label}</p><p>{value || '—'}</p></div>)}
+            {[['Anesthesia type', record.surgeryDetails.anesthesiaTypeLabel], ['Diet', record.surgeryDetails.dietLabel], ['Blood test status', record.surgeryDetails.bloodTestStatusLabel], ['Location of surgery', record.surgeryDetails.locationOfSurgeryLabel], ['MRI', record.surgeryDetails.mriLabel], ['Surgery cost', record.surgeryDetails.surgeryCost], ['Follow-up sessions', record.surgeryDetails.followUpSessions], ['Any other', record.surgeryDetails.anyOther]].map(([label, value]) => <div key={label}><p className="text-slate-400">{label}</p><p>{value || '—'}</p></div>)}
           </div>}
           {record.skinDetails && <div className="md:col-span-2 rounded-xl bg-amber-50 p-4 text-amber-900">Skin-specific fields are pending clinic confirmation. {record.skinDetails.fields?.length ? '' : 'No additional skin fields have been configured.'}
             <div className="mt-3 grid gap-2 md:grid-cols-2">{record.skinDetails.fields?.map((field) => <div key={field.key}><p className="text-slate-500">{field.label}</p><p>{field.value || '—'}</p></div>)}</div>
@@ -388,9 +567,17 @@ export default function SubmissionRecord({ id }) {
               <Button variant="secondary" onClick={() => openProtectedFile(`/submissions/${id}/history.pdf`, { downloadName: `${record.history.map((group) => group.patientCode).filter(Boolean).join('-') || submission.patientCode}-medical-history.pdf`, mimeType: 'application/pdf' }).catch((error) => toast.error(errorMessage(error)))}><Download size={18} /> Download medical history</Button>
             </div>
           )}
+          {record.history.length > 1 && (
+            <p className="rounded-xl bg-teal-50 px-4 py-3 text-sm font-bold text-teal-900">
+              Same CNIC found in Skin and Surgery — showing both patient IDs in this medical history.
+            </p>
+          )}
           {record.history.map((group) => (
             <section key={`${group.departmentCode}-${group.patientCode}`} className="card p-5">
-              <h2 className="text-xl font-bold">{group.departmentCode === 'SKIN' ? 'Skin form' : 'Surgery form'} · {group.patientCode}</h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xl font-bold">{group.departmentCode === 'SKIN' ? 'Skin form' : 'Surgery form'} · {group.patientCode}</h2>
+                {group.sameCnic && <Badge tone="teal">Same CNIC</Badge>}
+              </div>
               <p className="text-base font-bold text-slate-600">{group.patientName}</p>
               <div className="mt-4 space-y-3">
                 {group.submissions.map((item) => {
