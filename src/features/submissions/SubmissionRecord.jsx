@@ -1,9 +1,10 @@
 import { CalendarCheck, CalendarX, Download, FileText, Printer, Stethoscope, StickyNote, UserRoundPen } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
 import { Badge, Button, Field, PageHeader, Spinner, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
+import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import DocumentPanel from '../documents/DocumentPanel.jsx';
 import VoiceDocumentation from '../voice/VoiceDocumentation.jsx';
 
@@ -36,8 +37,8 @@ export default function SubmissionRecord({ id }) {
   function applyRecord(body) {
     setRecord(body.data);
     setRemark(body.data.submission.operationalRemark || '');
-    setDoctorId(body.data.submission.doctorId || '');
-    setProcedureId(body.data.submission.procedureId || '');
+    setDoctorId(body.data.submission.doctorId ? String(body.data.submission.doctorId) : '');
+    setProcedureId(body.data.submission.procedureId ? String(body.data.submission.procedureId) : '');
     setReferredBy(body.data.submission.referredBy || '');
     setReferredByOther(body.data.submission.referredByOther || '');
     setFormDate(body.data.submission.formDate || '');
@@ -74,22 +75,56 @@ export default function SubmissionRecord({ id }) {
       queryKey: ['directory-doctors'],
       queryFn: () => api.get('/directory/doctors', { limit: '100' }),
       staleTime: 5 * 60_000,
-    }).then((body) => { if (active) setDoctors(body.data); }).catch(() => {});
+    }).then((body) => {
+      if (!active) return;
+      setDoctors(Array.isArray(body.data) ? body.data : (body.data?.items || []));
+    }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load doctors'); });
     queryClient.fetchQuery({
       queryKey: ['procedures', 'active'],
       queryFn: () => api.get('/procedures', { active: 'true' }),
       staleTime: 5 * 60_000,
-    }).then((body) => { if (active) setProcedures(body.data || []); }).catch(() => {});
+    }).then((body) => {
+      if (!active) return;
+      setProcedures(Array.isArray(body.data) ? body.data : (body.data?.items || []));
+    }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load procedures'); });
     queryClient.fetchQuery({
       queryKey: ['master-data', 'REFERRAL_SOURCE'],
       queryFn: () => api.get('/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
       staleTime: 5 * 60_000,
-    }).then((body) => { if (active) setReferrals(body.data || []); }).catch(() => {});
+    }).then((body) => {
+      if (!active) return;
+      setReferrals(Array.isArray(body.data) ? body.data : []);
+    }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load referral sources'); });
     return () => { active = false; };
   }, [id, queryClient, toast]);
 
+  const submission = record?.submission;
+  const patient = record?.patient;
+  const capabilities = record?.capabilities;
+  const departmentDoctors = useMemo(() => {
+    if (!submission) return [];
+    const dept = submission.department;
+    return (doctors || []).filter((doctor) => {
+      const sameDept = (doctor.departments || []).some((item) => item.code === dept || String(item.id || item._id) === String(submission.departmentId || ''));
+      return sameDept || String(doctor.id) === String(submission.doctorId || doctorId);
+    });
+  }, [doctors, submission, doctorId]);
+  const doctorOptions = useMemo(
+    () => departmentDoctors.map((doctor) => ({ value: String(doctor.id), label: doctor.fullName })),
+    [departmentDoctors],
+  );
+  const procedureOptions = useMemo(
+    () => (procedures || [])
+      .filter((item) => !submission || item.departmentCode === submission.department || String(item._id || item.id) === String(procedureId))
+      .map((item) => ({ value: String(item._id || item.id), label: item.name })),
+    [procedures, submission, procedureId],
+  );
+  const referralOptions = useMemo(
+    () => (referrals || []).map((item) => ({ value: String(item.value), label: item.label })),
+    [referrals],
+  );
+
   if (!record) return <Spinner label="Opening record" />;
-  const { submission, patient, capabilities } = record;
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
     if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? capabilities.canViewClinical;
@@ -194,31 +229,31 @@ export default function SubmissionRecord({ id }) {
                   <div className="rounded-2xl border border-slate-200 p-4">
                     <p className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Visit (clinic staff)</p>
                     <div className="grid gap-3">
-                      <Field label="Doctor">
-                        <select
-                          className="field"
-                          value={doctorId}
-                          onChange={(event) => setDoctorId(event.target.value)}
-                          disabled={!capabilities.canChangeDoctor}
-                        >
-                          <option value="">Select doctor</option>
-                          {doctors.filter((doctor) => doctor.departments?.some((department) => department.code === submission.department) || doctor.id === submission.doctorId).map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.fullName}</option>)}
-                        </select>
-                      </Field>
-                      <Field label="Procedure">
-                        <select className="field" value={procedureId} onChange={(event) => setProcedureId(event.target.value)}>
-                          <option value="">Select procedure</option>
-                          {procedures.filter((item) => item.departmentCode === submission.department || String(item._id) === String(procedureId)).map((item) => (
-                            <option key={item._id} value={item._id}>{item.name}</option>
-                          ))}
-                        </select>
-                      </Field>
-                      <Field label="Referred by">
-                        <select className="field" value={referredBy} onChange={(event) => setReferredBy(event.target.value)}>
-                          <option value="">Select referral source</option>
-                          {referrals.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                        </select>
-                      </Field>
+                      <SearchableSelect
+                        label="Doctor"
+                        placeholder="Select doctor"
+                        value={doctorId}
+                        onChange={(value) => setDoctorId(value ? String(value) : '')}
+                        options={doctorOptions}
+                        disabled={!capabilities.canChangeDoctor}
+                      />
+                      {!doctorOptions.length && (
+                        <p className="text-xs font-bold text-rose-600">No doctors are assigned to this department yet.</p>
+                      )}
+                      <SearchableSelect
+                        label="Procedure"
+                        placeholder="Select procedure"
+                        value={procedureId}
+                        onChange={(value) => setProcedureId(value ? String(value) : '')}
+                        options={procedureOptions}
+                      />
+                      <SearchableSelect
+                        label="Referred by"
+                        placeholder="Select referral source"
+                        value={referredBy}
+                        onChange={(value) => setReferredBy(value ? String(value) : '')}
+                        options={referralOptions}
+                      />
                       {referrals.find((item) => item.value === referredBy)?.allowOther && (
                         <Field label="Other referral">
                           <TextInput value={referredByOther} onChange={(event) => setReferredByOther(event.target.value)} placeholder="Specify referral source" />
