@@ -19,7 +19,6 @@ export const managerNav = [
 
 export const doctorNav = [
   { to: '/doctor', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/doctor/patients', label: 'My Patients', icon: Users },
   { to: '/doctor/consultations', label: 'Consultations', icon: Stethoscope },
   { to: '/doctor/profile', label: 'Profile', icon: UserRound },
   { label: 'Logout', icon: LogOut, action: 'logout' },

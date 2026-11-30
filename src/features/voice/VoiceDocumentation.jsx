@@ -37,6 +37,9 @@ export default function VoiceDocumentation({
   const [playbackUrl, setPlaybackUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [recordedOn, setRecordedOn] = useState(clinicToday());
+  const [editingId, setEditingId] = useState('');
+  const [editText, setEditText] = useState('');
+  const [editDate, setEditDate] = useState(clinicToday());
 
   const mediaRecorderRef = useRef(null);
   const mediaStreamRef = useRef(null);
@@ -324,9 +327,75 @@ export default function VoiceDocumentation({
     }
   }
 
+  function beginEdit(item) {
+    if (!item?.canEdit) return;
+    if (status === 'recording' || status === 'paused') {
+      toast.error('Stop the current recording before editing another remark');
+      return;
+    }
+    setEditingId(item.id);
+    setEditText(item.transcript || item.transcriptDraft || '');
+    setEditDate(item.recordedOn || clinicToday());
+  }
+
+  async function saveExistingRemark(item) {
+    if (!item?.canEdit || !editText.trim()) {
+      toast.error('Enter the clinical remark text before saving');
+      return;
+    }
+    try {
+      setBusy(true);
+      await api.patch(`/voice-recordings/${item.id}`, {
+        transcript: editText.trim(),
+        transcriptDraft: editText.trim(),
+        recordedOn: editDate || clinicToday(),
+        finalizeTranscript: true,
+      });
+      setEditingId('');
+      setEditText('');
+      toast.success('Clinical remark updated');
+      onChanged?.();
+      const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
+      setRecordings(list.data || []);
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveTranscriptEdits() {
     if (!recordingId) {
-      toast.error('Start a recording before saving the clinical remark');
+      if (!canEdit) return;
+      try {
+        setBusy(true);
+        const sessionId = crypto.randomUUID?.() || `voice-text-${Date.now()}`;
+        const created = await api.post(`/submissions/${submissionId}/voice-recordings`, {
+          clientSessionId: sessionId,
+          mimeType: 'text/plain',
+          status: 'ready',
+          recordedOn: recordedOn || clinicToday(),
+          transcriptDraft: transcript,
+        });
+        setRecordingId(created.data.id);
+        recordingIdRef.current = created.data.id;
+        await api.patch(`/voice-recordings/${created.data.id}`, {
+          transcript,
+          transcriptDraft: transcript,
+          recordedOn: recordedOn || clinicToday(),
+          status: 'ready',
+          finalizeTranscript: true,
+        });
+        localStorage.removeItem(recoveryKey(submissionId));
+        toast.success('Clinical remark saved');
+        onChanged?.();
+        const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
+        setRecordings(list.data || []);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      } finally {
+        setBusy(false);
+      }
       return;
     }
     try {
@@ -337,7 +406,7 @@ export default function VoiceDocumentation({
         finalizeTranscript: true,
       });
       persistLocalDraft({ transcript });
-      toast.success('Clinical remark transcript saved');
+      toast.success('Clinical remark saved');
       onChanged?.();
       const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
       setRecordings(list.data || []);
@@ -368,7 +437,9 @@ export default function VoiceDocumentation({
           <div>
             <h2 className="text-xl font-bold text-ink-900">Clinical remarks</h2>
             <p className="mt-1 text-sm font-bold text-slate-600">
-              Record consultation audio with live transcription. Remarks are saved and listed by clinical date.
+              {canEdit
+                ? 'Record consultation audio with live transcription. Remarks are saved and listed by clinical date.'
+                : 'Remarks added by the attending doctor for this visit. Shown to doctors, admins, and clinic managers.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -404,56 +475,84 @@ export default function VoiceDocumentation({
             </div>
           </>
         ) : (
-          <p className="text-sm font-bold text-slate-600">Only the assigned doctor can add clinical remarks for this visit.</p>
+          <p className="text-sm font-bold text-slate-600">Only the doctor who wrote a remark can edit it. You can review remarks below.</p>
         )}
 
-        <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
-          Live transcription {transcriptStatus}{providerName ? ` · ${providerName}` : ''}
-        </p>
-
-        <Field label="Clinical remark transcript">
-          <TextArea
-            rows={8}
-            value={`${transcript}${livePartial ? `${transcript ? ' ' : ''}${livePartial}` : ''}`}
-            onChange={(event) => {
-              setLivePartial('');
-              setTranscript(event.target.value);
-              persistLocalDraft({ transcript: event.target.value });
-            }}
-            placeholder="Live transcript appears here as you speak. Edit before saving if needed."
-            disabled={!canEdit}
-          />
-        </Field>
         {canEdit && (
-          <Button variant="secondary" onClick={saveTranscriptEdits} disabled={!recordingId}>
-            <Save size={18} /> Save clinical remark
-          </Button>
+          <>
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-400">
+              Live transcription {transcriptStatus}{providerName ? ` · ${providerName}` : ''}
+            </p>
+            <Field label="Clinical remark transcript">
+              <TextArea
+                rows={8}
+                value={`${transcript}${livePartial ? `${transcript ? ' ' : ''}${livePartial}` : ''}`}
+                onChange={(event) => {
+                  setLivePartial('');
+                  setTranscript(event.target.value);
+                  persistLocalDraft({ transcript: event.target.value });
+                }}
+                placeholder="Live transcript appears here as you speak. Edit before saving if needed."
+              />
+            </Field>
+            <Button variant="secondary" onClick={saveTranscriptEdits} disabled={busy || !transcript.trim()}>
+              <Save size={18} /> Save clinical remark
+            </Button>
+          </>
         )}
       </div>
 
       <div className="space-y-4">
+        <h2 className="text-lg font-bold text-ink-900">Remarks given by doctors</h2>
         {groupedRecordings.map(([day, items]) => (
           <div key={day} className="space-y-3">
             <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">{day}</h3>
             {items.map((item) => (
-              <article key={item.id} className="card space-y-3 p-5">
+              <article key={item.id} className={`card space-y-3 p-5 ${recordingId === item.id ? 'ring-2 ring-brand-600' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="font-bold text-ink-900">{item.doctorName}</h3>
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Remark given by</p>
+                    <h3 className="font-bold text-ink-900">{item.doctorName || 'Doctor'}</h3>
                     <p className="text-sm font-bold text-slate-500">
                       {item.recordedOn || day} · {formatDuration(item.durationMs)} · {item.status} · {formatWhen(item.createdAt)}
                     </p>
                   </div>
-                  {item.hasAudio && (
-                    <Button size="sm" variant="secondary" onClick={() => playRecording(item)}>
-                      <Play size={16} /> Play
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {item.hasAudio && (
+                      <Button size="sm" variant="secondary" onClick={() => playRecording(item)}>
+                        <Play size={16} /> Play
+                      </Button>
+                    )}
+                    {item.canEdit && editingId !== item.id && (
+                      <Button size="sm" variant="secondary" onClick={() => beginEdit(item)}>
+                        Edit
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                {(item.transcript || item.transcriptDraft) && (
-                  <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-ink-900">
-                    {item.transcript || item.transcriptDraft}
-                  </p>
+                {editingId === item.id ? (
+                  <div className="space-y-3">
+                    <Field label="Clinical date">
+                      <TextInput type="date" value={editDate} onChange={(event) => setEditDate(event.target.value || clinicToday())} />
+                    </Field>
+                    <Field label="Clinical remark">
+                      <TextArea rows={6} value={editText} onChange={(event) => setEditText(event.target.value)} />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button onClick={() => saveExistingRemark(item)} disabled={busy || !editText.trim()}>
+                        <Save size={16} /> Save changes
+                      </Button>
+                      <Button variant="secondary" onClick={() => { setEditingId(''); setEditText(''); }} disabled={busy}>
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  (item.transcript || item.transcriptDraft) && (
+                    <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-ink-900">
+                      {item.transcript || item.transcriptDraft}
+                    </p>
+                  )
                 )}
               </article>
             ))}

@@ -82,7 +82,12 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
         REFERRAL_SOURCE: referralBody.data || [],
         GENDER: [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }, { value: 'Other', label: 'Other' }],
         WEIGHT: Array.from({ length: 151 }, (_, index) => ({ value: String(30 + index), label: `${30 + index} kg` })),
-        HEIGHT: Array.from({ length: 61 }, (_, index) => ({ value: String(36 + index), label: `${36 + index} in` })),
+        HEIGHT: Array.from({ length: 61 }, (_, index) => {
+          const inches = 36 + index;
+          const feet = Math.floor(inches / 12);
+          const rem = inches % 12;
+          return { value: String(inches), label: rem ? `${feet} feet ${rem} inches` : `${feet} feet` };
+        }),
         FOLLOW_UP: Array.from({ length: 13 }, (_, index) => ({ value: String(index), label: `${index}` })),
         ANESTHESIA_TYPE: surgery.anesthesia || [],
         DIET: surgery.diet || [],

@@ -64,9 +64,10 @@ export default function App() {
         </Route>
         <Route path="/doctor" element={<ProtectedRoute roles={['DOCTOR']}><DoctorLayout /></ProtectedRoute>}>
           <Route index element={<DashboardScreen role="DOCTOR" />} />
-          <Route path="patients" element={<SubmissionBrowser title="My patients" endpoint="/doctor/patients" basePath="/doctor/patients" doctorMode />} />
+          <Route path="consultations" element={<SubmissionBrowser title="Consultations" endpoint="/doctor/patients" basePath="/doctor/consultations" doctorMode />} />
+          <Route path="consultations/:id" element={<RecordPage />} />
+          <Route path="patients" element={<Navigate to="/doctor/consultations" replace />} />
           <Route path="patients/:id" element={<RecordPage />} />
-          <Route path="consultations" element={<SubmissionBrowser title="Consultations" endpoint="/doctor/patients" basePath="/doctor/patients" doctorMode />} />
           <Route path="profile" element={<ProfilePage />} />
         </Route>
         <Route path="/admin" element={<ProtectedRoute roles={['ADMIN']}><AdminLayout /></ProtectedRoute>}>

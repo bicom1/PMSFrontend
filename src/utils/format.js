@@ -17,6 +17,22 @@ export function calculateAge(dateOfBirth) {
   return age < 0 ? '' : age;
 }
 
+export function formatHeight(totalInches) {
+  const inches = Number(totalInches);
+  if (!Number.isFinite(inches) || inches <= 0) return '';
+  const feet = Math.floor(inches / 12);
+  const rem = Math.round(inches % 12);
+  if (rem === 0) return `${feet} feet`;
+  return `${feet} feet ${rem} inches`;
+}
+
+export function heightOptions(minInches = 36, maxInches = 96) {
+  return Array.from({ length: maxInches - minInches + 1 }, (_, index) => {
+    const inches = minInches + index;
+    return { value: String(inches), label: formatHeight(inches) };
+  });
+}
+
 export function formatWhen(value) {
   if (!value) return '—';
   const date = new Date(value);

@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api.js';
-import { calculateAge, clinicToday, errorMessage } from '../../utils/format.js';
+import { calculateAge, clinicToday, errorMessage, heightOptions } from '../../utils/format.js';
 import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } from '../../utils/identity.js';
 import { Button, Field, Modal, PageHeader, Spinner, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
@@ -23,10 +23,7 @@ const weights = Array.from({ length: 151 }, (_, index) => {
   const kg = 30 + index;
   return { value: String(kg), label: `${kg} kg` };
 });
-const heights = Array.from({ length: 61 }, (_, index) => {
-  const inches = 36 + index;
-  return { value: String(inches), label: `${inches} in` };
-});
+const heights = heightOptions(36, 96);
 const followUpOptions = Array.from({ length: 13 }, (_, index) => ({ value: String(index), label: `${index} session${index === 1 ? '' : 's'}` }));
 const genders = [
   { value: 'Male', label: 'Male' },
@@ -78,8 +75,8 @@ function buildSchema(fields) {
     ? z.coerce.number({ invalid_type_error: 'Enter weight in kg' }).gt(0).max(400)
     : z.union([z.coerce.number().gt(0).max(400), z.literal(''), z.nan()]).optional();
   shape.heightCm = required('heightCm')
-    ? z.coerce.number({ invalid_type_error: 'Enter height in inches' }).gt(36).max(96)
-    : z.union([z.coerce.number().gt(36).max(96), z.literal(''), z.nan()]).optional();
+    ? z.coerce.number({ invalid_type_error: 'Select height' }).min(36).max(96)
+    : z.union([z.coerce.number().min(36).max(96), z.literal(''), z.nan()]).optional();
 
   shape.referredBy = required('referredBy') ? z.string().min(1, 'Referral source is required') : optionalString;
   shape.doctorId = required('doctorId') ? z.string().min(1, 'Select a doctor') : optionalString;
@@ -122,8 +119,6 @@ export default function IntakeForm({ departmentCode }) {
   const [ackConflict, setAckConflict] = useState(false);
   const [linkIdentity, setLinkIdentity] = useState(false);
   const [acceptPhone, setAcceptPhone] = useState(false);
-  const [correcting, setCorrecting] = useState(false);
-  const [reason, setReason] = useState('');
   const [customValues, setCustomValues] = useState({});
   const [conflictOpen, setConflictOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -266,8 +261,7 @@ export default function IntakeForm({ departmentCode }) {
       } else if (body.data.status === 'CNIC_NAME_CONFLICT') {
         setMode('attach');
         setExistingId(body.data.cnicConflict.id);
-        setCorrecting(true);
-        if (!correcting) setConflictOpen(true);
+        setConflictOpen(true);
       } else if (body.data.status === 'PHONE_CONFLICT') {
         setMode('new');
         setExistingId('');
@@ -311,10 +305,6 @@ export default function IntakeForm({ departmentCode }) {
       setConflictOpen(true);
       return;
     }
-    if ((identity?.status === 'CNIC_NAME_CONFLICT' || correcting) && reason.trim().length < 5) {
-      toast.error('Enter a correction reason of at least 5 characters.');
-      return;
-    }
     const occupationItem = catalog.occupations?.find((item) => item.value === values.occupation);
     if (occupationItem?.allowOther && !values.occupationOther?.trim()) {
       toast.error('Specify the other occupation.');
@@ -333,7 +323,6 @@ export default function IntakeForm({ departmentCode }) {
       acknowledgePhoneConflict: ackConflict,
       confirmIdentityLink: linkIdentity,
       acceptPhoneUpdate: acceptPhone || identity?.status === 'EXACT_PHONE_CHANGE',
-      correction: reason.trim() ? { reason: reason.trim() } : undefined,
       policyVersionId: policy.versionId,
       policyAcknowledged: true,
       patient: {
@@ -475,15 +464,16 @@ export default function IntakeForm({ departmentCode }) {
             label={field.label}
             allowCustom={Boolean(field.allowCustom)}
             customKind={field.optionsSource === 'WEIGHT' || field.optionsSource === 'HEIGHT' || field.optionsSource === 'FOLLOW_UP' ? 'number' : 'text'}
-            customExclusiveMin={field.optionsSource === 'WEIGHT' ? 0 : field.optionsSource === 'HEIGHT' ? 36 : undefined}
+            customExclusiveMin={field.optionsSource === 'WEIGHT' ? 0 : undefined}
+            customMin={field.optionsSource === 'HEIGHT' ? 36 : undefined}
             customMax={field.optionsSource === 'WEIGHT' ? 400 : field.optionsSource === 'HEIGHT' ? 96 : field.optionsSource === 'FOLLOW_UP' ? 500 : undefined}
-            customInteger={field.optionsSource === 'FOLLOW_UP'}
-            unit={field.unit || ''}
+            customInteger={field.optionsSource === 'HEIGHT' || field.optionsSource === 'FOLLOW_UP'}
+            unit={field.optionsSource === 'HEIGHT' ? '' : (field.unit || '')}
             options={fieldOptions(field)}
             value={watch(field.key) ? String(watch(field.key)) : ''}
             onChange={(value) => setValue(field.key, value, { shouldValidate: true })}
             error={errors[field.key]?.message}
-            placeholder={field.placeholder || field.label}
+            placeholder={field.placeholder || (field.fieldType === 'doctor' ? 'Select doctor' : field.fieldType === 'procedure' ? 'Select procedure' : field.key === 'referredBy' ? 'Select referral source' : field.label)}
           />
           {field.key === 'occupation' && catalog.occupations?.find((item) => item.value === occupation)?.allowOther && (
             <Field label="Other occupation"><TextInput {...register('occupationOther')} /></Field>
@@ -566,7 +556,6 @@ export default function IntakeForm({ departmentCode }) {
           <span>The patient has acknowledged this policy. The manager identity and time will be stored.</span>
         </label>
         {errors.policyAcknowledged && <p className="text-xs text-rose-600">{errors.policyAcknowledged.message}</p>}
-        {correcting && <Field label="Correction reason"><TextInput value={reason} onChange={(event) => setReason(event.target.value)} /></Field>}
       </section>
 
       <div className="flex sm:justify-end">
@@ -590,11 +579,10 @@ export default function IntakeForm({ departmentCode }) {
         )}
         {(identity?.status === 'CNIC_NAME_CONFLICT' || identity?.exactMatch) && identity?.status !== 'PHONE_CONFLICT' && (
           <div className="space-y-3 text-sm">
-            <p>Confirm this is the same person, or correct the identity details with a reason.</p>
-            <Field label="Correction reason"><TextInput value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+            <p>This CNIC already belongs to an existing patient. Continue to attach this visit to that record.</p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setConflictOpen(false)}>Close</Button>
-              <Button onClick={() => { setCorrecting(true); setConflictOpen(false); }}>Continue</Button>
+              <Button onClick={() => setConflictOpen(false)}>Continue</Button>
             </div>
           </div>
         )}

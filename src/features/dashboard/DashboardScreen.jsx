@@ -9,7 +9,7 @@ import { errorMessage } from '../../utils/format.js';
 
 export default function DashboardScreen({ role }) {
   const navigate = useNavigate();
-  const recordBase = role === 'ADMIN' ? '/admin/submissions' : role === 'DOCTOR' ? '/doctor/patients' : '/manager/submissions';
+  const recordBase = role === 'ADMIN' ? '/admin/submissions' : role === 'DOCTOR' ? '/doctor/consultations' : '/manager/submissions';
   const path = role === 'ADMIN' ? '/admin/dashboard' : role === 'DOCTOR' ? '/doctor/dashboard' : '/manager/dashboard';
   const dashboard = useApiQuery(['dashboard', role], path, undefined, {
     staleTime: 0,
@@ -30,7 +30,7 @@ export default function DashboardScreen({ role }) {
   }
   const stats = role === 'DOCTOR'
     ? [
-      { label: 'My patients', value: data.myPatients, icon: Users },
+      { label: 'Consultations', value: data.myPatients, icon: Stethoscope },
       { label: 'New assignments', value: data.unreadNotifications, icon: UserPlus },
       { label: 'Pending consultations', value: data.pendingConsultations, icon: Clock },
       { label: 'Booked', value: data.totalBooked, icon: CalendarCheck },

@@ -29,7 +29,7 @@ export default function DoctorAlerts() {
   }
 
   function recordPath(item) {
-    if (isDoctor) return `/doctor/patients/${item.submissionId}`;
+    if (isDoctor) return `/doctor/consultations/${item.submissionId}`;
     const base = role === 'ADMIN' ? '/admin/submissions' : '/manager/submissions';
     return `${base}/${item.submissionId}`;
   }

@@ -26,7 +26,7 @@ export default function FormsNeedAttention() {
     <div>
       <PageHeader
         title="Forms need attention"
-        text="Newly submitted forms that nobody on your account has opened yet."
+        text="Newly submitted forms. Opening once as admin or clinic manager marks the form reviewed for both."
       />
       <div className="card mb-4 p-4">
         <p className="text-base font-bold text-slate-600">
@@ -39,7 +39,7 @@ export default function FormsNeedAttention() {
           rowKey={(row) => row.submissionId || row.id}
           onRow={(row) => navigate(`${basePath}/${row.submissionId || row.id}`)}
           emptyTitle="Nothing needs attention"
-          emptyText="When a new patient form is submitted, it appears here until you open it."
+          emptyText="When a new patient form is submitted, it appears here until an admin or clinic manager opens it."
           columns={[
             { key: 'unread', header: 'Record', render: () => <RecordState unread /> },
             { key: 'patientCode', header: 'Patient ID' },

@@ -2,7 +2,7 @@ import { CalendarCheck, CalendarX, Download, FileText, Printer, Stethoscope, Sti
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
-import { clinicToday, errorMessage, formatWhen } from '../../utils/format.js';
+import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
 import { Badge, Button, Field, PageHeader, Spinner, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
 import DocumentPanel from '../documents/DocumentPanel.jsx';
 import VoiceDocumentation from '../voice/VoiceDocumentation.jsx';
@@ -19,8 +19,14 @@ export default function SubmissionRecord({ id }) {
   const [record, setRecord] = useState(null);
   const [tab, setTab] = useState('Overview');
   const [doctors, setDoctors] = useState([]);
+  const [procedures, setProcedures] = useState([]);
+  const [referrals, setReferrals] = useState([]);
   const [remark, setRemark] = useState('');
   const [doctorId, setDoctorId] = useState('');
+  const [procedureId, setProcedureId] = useState('');
+  const [referredBy, setReferredBy] = useState('');
+  const [referredByOther, setReferredByOther] = useState('');
+  const [formDate, setFormDate] = useState('');
   const [reason, setReason] = useState('');
   const [medicines, setMedicines] = useState([{ name: '', dose: '', frequency: '', duration: '', instructions: '' }]);
   const [rxDate, setRxDate] = useState(clinicToday);
@@ -30,7 +36,11 @@ export default function SubmissionRecord({ id }) {
   function applyRecord(body) {
     setRecord(body.data);
     setRemark(body.data.submission.operationalRemark || '');
-    setDoctorId(body.data.submission.doctorId);
+    setDoctorId(body.data.submission.doctorId || '');
+    setProcedureId(body.data.submission.procedureId || '');
+    setReferredBy(body.data.submission.referredBy || '');
+    setReferredByOther(body.data.submission.referredByOther || '');
+    setFormDate(body.data.submission.formDate || '');
   }
 
   async function load() {
@@ -43,29 +53,46 @@ export default function SubmissionRecord({ id }) {
     queryClient.invalidateQueries({ queryKey: ['submissions'] });
     queryClient.invalidateQueries({ queryKey: ['patients'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    queryClient.invalidateQueries({ queryKey: ['alerts'] });
   }
 
   useEffect(() => {
     let active = true;
-    const cached = queryClient.getQueryData(['submission', id]);
-    if (cached) applyRecord(cached);
+    // Always hit the API so staff review (shared unread) is marked when either admin or manager opens.
     queryClient.fetchQuery({
       queryKey: ['submission', id],
       queryFn: () => api.get(`/submissions/${id}`),
-      staleTime: 15_000,
-    }).then((body) => { if (active) applyRecord(body); }).catch((error) => { if (active) toast.error(errorMessage(error)); });
+      staleTime: 0,
+    }).then((body) => {
+      if (!active) return;
+      applyRecord(body);
+      queryClient.invalidateQueries({ queryKey: ['alerts'] });
+      queryClient.invalidateQueries({ queryKey: ['submissions'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    }).catch((error) => { if (active) toast.error(errorMessage(error)); });
     queryClient.fetchQuery({
       queryKey: ['directory-doctors'],
       queryFn: () => api.get('/directory/doctors', { limit: '100' }),
       staleTime: 5 * 60_000,
     }).then((body) => { if (active) setDoctors(body.data); }).catch(() => {});
+    queryClient.fetchQuery({
+      queryKey: ['procedures', 'active'],
+      queryFn: () => api.get('/procedures', { active: 'true' }),
+      staleTime: 5 * 60_000,
+    }).then((body) => { if (active) setProcedures(body.data || []); }).catch(() => {});
+    queryClient.fetchQuery({
+      queryKey: ['master-data', 'REFERRAL_SOURCE'],
+      queryFn: () => api.get('/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
+      staleTime: 5 * 60_000,
+    }).then((body) => { if (active) setReferrals(body.data || []); }).catch(() => {});
     return () => { active = false; };
   }, [id, queryClient, toast]);
 
   if (!record) return <Spinner label="Opening record" />;
   const { submission, patient, capabilities } = record;
   const visibleTabs = tabs.filter((item) => {
-    if (item === 'Prescriptions' || item === 'Clinical remarks') return capabilities.canViewClinical;
+    if (item === 'Prescriptions') return capabilities.canViewClinical;
+    if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? capabilities.canViewClinical;
     return true;
   });
 
@@ -77,10 +104,16 @@ export default function SubmissionRecord({ id }) {
     } catch (error) { toast.error(errorMessage(error)); }
   }
 
-  async function reassign() {
+  async function saveVisitDetails() {
     try {
-      await api.patch(`/submissions/${id}/doctor`, { doctorId, reason });
-      toast.success('Doctor updated');
+      await api.patch(`/submissions/${id}/visit`, {
+        doctorId: doctorId || null,
+        procedureId: procedureId || null,
+        referredBy: referredBy || '',
+        referredByOther: referredByOther || '',
+        formDate: formDate || '',
+      });
+      toast.success('Visit details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -159,13 +192,42 @@ export default function SubmissionRecord({ id }) {
                 )}
                 {capabilities.canReassign && (
                   <div className="rounded-2xl border border-slate-200 p-4">
-                    <p className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Assigned doctor</p>
-                    <div className="grid gap-2">
-                      <select className="field" value={doctorId} onChange={(event) => setDoctorId(event.target.value)}>
-                        {doctors.filter((doctor) => doctor.departments?.some((department) => department.code === submission.department) || doctor.id === submission.doctorId).map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.fullName}</option>)}
-                      </select>
-                      <TextInput placeholder="Reason for reassignment" value={reason} onChange={(event) => setReason(event.target.value)} />
-                      <Button variant="secondary" onClick={reassign}><UserRoundPen size={18} /> Reassign doctor</Button>
+                    <p className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Visit (clinic staff)</p>
+                    <div className="grid gap-3">
+                      <Field label="Doctor">
+                        <select
+                          className="field"
+                          value={doctorId}
+                          onChange={(event) => setDoctorId(event.target.value)}
+                          disabled={!capabilities.canChangeDoctor}
+                        >
+                          <option value="">Select doctor</option>
+                          {doctors.filter((doctor) => doctor.departments?.some((department) => department.code === submission.department) || doctor.id === submission.doctorId).map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.fullName}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Procedure">
+                        <select className="field" value={procedureId} onChange={(event) => setProcedureId(event.target.value)}>
+                          <option value="">Select procedure</option>
+                          {procedures.filter((item) => item.departmentCode === submission.department || String(item._id) === String(procedureId)).map((item) => (
+                            <option key={item._id} value={item._id}>{item.name}</option>
+                          ))}
+                        </select>
+                      </Field>
+                      <Field label="Referred by">
+                        <select className="field" value={referredBy} onChange={(event) => setReferredBy(event.target.value)}>
+                          <option value="">Select referral source</option>
+                          {referrals.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                        </select>
+                      </Field>
+                      {referrals.find((item) => item.value === referredBy)?.allowOther && (
+                        <Field label="Other referral">
+                          <TextInput value={referredByOther} onChange={(event) => setReferredByOther(event.target.value)} placeholder="Specify referral source" />
+                        </Field>
+                      )}
+                      <Field label="Form date">
+                        <TextInput type="date" max={clinicToday()} value={formDate} onChange={(event) => setFormDate(event.target.value)} />
+                      </Field>
+                      <Button variant="secondary" onClick={saveVisitDetails}><UserRoundPen size={18} /> Save visit details</Button>
                     </div>
                   </div>
                 )}
@@ -212,7 +274,7 @@ export default function SubmissionRecord({ id }) {
 
       {tab === 'Patient profile' && (
         <section className="card grid gap-3 p-5 text-sm md:grid-cols-2">
-          {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', `${submission.weightKg} kg`], ['Height', `${submission.heightCm} in`], ['Referred by', submission.referredByOther || submission.referredByLabel]].map(([label, value]) => (
+          {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', submission.weightKg ? `${submission.weightKg} kg` : ''], ['Height', formatHeight(submission.heightCm)], ['Referred by', submission.referredByOther || submission.referredByLabel]].map(([label, value]) => (
             <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
           ))}
           {record.surgeryDetails && <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
@@ -257,7 +319,7 @@ export default function SubmissionRecord({ id }) {
                       </div>
                       {open && (
                         <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
-                          {[['Weight', item.weightKg ? `${item.weightKg} kg` : ''], ['Height', item.heightCm ? `${item.heightCm} in` : ''], ['Age at visit', item.ageAtSubmission], ['Referred by', item.referredByOther || item.referredByLabel], ['Booked', formatWhen(item.bookedAt)], ['Operational remark', item.operationalRemark]].map(([label, value]) => (
+                          {[['Weight', item.weightKg ? `${item.weightKg} kg` : ''], ['Height', formatHeight(item.heightCm)], ['Age at visit', item.ageAtSubmission], ['Referred by', item.referredByOther || item.referredByLabel], ['Booked', formatWhen(item.bookedAt)], ['Operational remark', item.operationalRemark]].map(([label, value]) => (
                             <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
                               <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
                               <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
