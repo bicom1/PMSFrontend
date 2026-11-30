@@ -139,6 +139,25 @@ export default function SubmissionRecord({ id }) {
     } catch (error) { toast.error(errorMessage(error)); }
   }
 
+  async function reassignDoctor() {
+    if (!doctorId) {
+      toast.error('Select a doctor to assign');
+      return;
+    }
+    if (String(doctorId) === String(submission.doctorId || '')) {
+      toast.success('This doctor is already assigned');
+      return;
+    }
+    try {
+      await api.patch(`/submissions/${id}/doctor`, {
+        doctorId,
+        reason: submission.doctorId ? 'Reassigned from overview' : 'Assigned from overview',
+      });
+      toast.success(submission.doctorId ? 'Doctor reassigned' : 'Doctor assigned');
+      await load();
+    } catch (error) { toast.error(errorMessage(error)); }
+  }
+
   async function saveVisitDetails() {
     try {
       await api.patch(`/submissions/${id}/visit`, {
@@ -148,7 +167,9 @@ export default function SubmissionRecord({ id }) {
         referredByOther: referredByOther || '',
         formDate: formDate || '',
       });
-      toast.success('Visit details saved');
+      toast.success(doctorId && String(doctorId) !== String(submission.doctorId || '')
+        ? 'Visit details saved and doctor updated'
+        : 'Visit details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -226,43 +247,57 @@ export default function SubmissionRecord({ id }) {
                   </div>
                 )}
                 {capabilities.canReassign && (
-                  <div className="rounded-2xl border border-slate-200 p-4">
-                    <p className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Visit (clinic staff)</p>
-                    <div className="grid gap-3">
-                      <SearchableSelect
-                        label="Doctor"
-                        placeholder="Select doctor"
-                        value={doctorId}
-                        onChange={(value) => setDoctorId(value ? String(value) : '')}
-                        options={doctorOptions}
-                        disabled={!capabilities.canChangeDoctor}
-                      />
-                      {!doctorOptions.length && (
-                        <p className="text-xs font-bold text-rose-600">No doctors are assigned to this department yet.</p>
-                      )}
-                      <SearchableSelect
-                        label="Procedure"
-                        placeholder="Select procedure"
-                        value={procedureId}
-                        onChange={(value) => setProcedureId(value ? String(value) : '')}
-                        options={procedureOptions}
-                      />
-                      <SearchableSelect
-                        label="Referred by"
-                        placeholder="Select referral source"
-                        value={referredBy}
-                        onChange={(value) => setReferredBy(value ? String(value) : '')}
-                        options={referralOptions}
-                      />
-                      {referrals.find((item) => item.value === referredBy)?.allowOther && (
-                        <Field label="Other referral">
-                          <TextInput value={referredByOther} onChange={(event) => setReferredByOther(event.target.value)} placeholder="Specify referral source" />
+                  <div className="space-y-4">
+                    {capabilities.canChangeDoctor && (
+                      <div className="rounded-2xl border border-slate-200 p-4">
+                        <p className="mb-1 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Assign / reassign doctor</p>
+                        <p className="mb-3 text-sm font-bold text-slate-600">
+                          Current doctor: {submission.doctorName || 'Not assigned'}
+                        </p>
+                        <div className="grid gap-3">
+                          <SearchableSelect
+                            label="Doctor"
+                            placeholder="Select doctor"
+                            value={doctorId}
+                            onChange={(value) => setDoctorId(value ? String(value) : '')}
+                            options={doctorOptions}
+                          />
+                          {!doctorOptions.length && (
+                            <p className="text-xs font-bold text-rose-600">No doctors are assigned to this department yet.</p>
+                          )}
+                          <Button onClick={reassignDoctor} disabled={!doctorId || String(doctorId) === String(submission.doctorId || '')}>
+                            <UserRoundPen size={18} /> {submission.doctorId ? 'Reassign doctor' : 'Assign doctor'}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                    <div className="rounded-2xl border border-slate-200 p-4">
+                      <p className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900">Visit details</p>
+                      <div className="grid gap-3">
+                        <SearchableSelect
+                          label="Procedure"
+                          placeholder="Select procedure"
+                          value={procedureId}
+                          onChange={(value) => setProcedureId(value ? String(value) : '')}
+                          options={procedureOptions}
+                        />
+                        <SearchableSelect
+                          label="Referred by"
+                          placeholder="Select referral source"
+                          value={referredBy}
+                          onChange={(value) => setReferredBy(value ? String(value) : '')}
+                          options={referralOptions}
+                        />
+                        {referrals.find((item) => item.value === referredBy)?.allowOther && (
+                          <Field label="Other referral">
+                            <TextInput value={referredByOther} onChange={(event) => setReferredByOther(event.target.value)} placeholder="Specify referral source" />
+                          </Field>
+                        )}
+                        <Field label="Form date">
+                          <TextInput type="date" max={clinicToday()} value={formDate} onChange={(event) => setFormDate(event.target.value)} />
                         </Field>
-                      )}
-                      <Field label="Form date">
-                        <TextInput type="date" max={clinicToday()} value={formDate} onChange={(event) => setFormDate(event.target.value)} />
-                      </Field>
-                      <Button variant="secondary" onClick={saveVisitDetails}><UserRoundPen size={18} /> Save visit details</Button>
+                        <Button variant="secondary" onClick={saveVisitDetails}>Save visit details</Button>
+                      </div>
                     </div>
                   </div>
                 )}
