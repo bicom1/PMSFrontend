@@ -202,7 +202,7 @@ export default function SubmissionRecord({ id }) {
         text={`${submission.department} · ${submission.procedure} · ${submission.doctorName}`}
         actions={<>
           <Badge tone={statusTone(submission.bookingStatus)}>{submission.bookingStatus.replaceAll('_', ' ')}</Badge>
-          <Badge tone={statusTone(submission.consultationStatus)}>{submission.consultationStatus}</Badge>
+          <Badge tone={statusTone(submission.consultationStatus)}>{prettyStatus(submission.consultationStatus)}</Badge>
         </>}
       />
       <div className="flex gap-2 overflow-x-auto">
@@ -218,7 +218,9 @@ export default function SubmissionRecord({ id }) {
               ['Visit', `${prettyStatus(submission.department)} · ${submission.procedure}`, submission.formDate],
               ['Doctor', submission.doctorName, 'Assigned for this visit'],
               ['Booking', prettyStatus(submission.bookingStatus), submission.bookedAt ? `Booked ${formatWhen(submission.bookedAt)}` : 'Not booked yet'],
-              ['Consultation', prettyStatus(submission.consultationStatus), submission.consultationCompletedAt ? formatWhen(submission.consultationCompletedAt) : 'Waiting for the doctor'],
+              ['Consultation', prettyStatus(submission.consultationStatus), submission.consultationStatus === 'COMPLETED'
+                ? (submission.consultationCompletedAt ? `Completed ${formatWhen(submission.consultationCompletedAt)}` : 'Completed')
+                : 'Pending consultation'],
             ].map(([label, value, hint]) => (
               <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                 <p className="text-xs font-bold uppercase tracking-wide text-slate-400">{label}</p>
@@ -325,16 +327,29 @@ export default function SubmissionRecord({ id }) {
                 ) : (
                   <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-ink-900">{submission.operationalRemark || 'No operational remark.'}</p>
                 )}
-                {capabilities.canEditClinical && (
-                  <Button onClick={async () => {
-                    try {
-                      await api.patch(`/doctor/patients/${id}/consultation`, { status: submission.consultationStatus === 'COMPLETED' ? 'PENDING' : 'COMPLETED' });
-                      toast.success('Consultation updated');
-                      await load();
-                    } catch (error) { toast.error(errorMessage(error)); }
-                  }}>
-                    {submission.consultationStatus === 'COMPLETED' ? 'Reopen consultation' : 'Mark consultation complete'}
-                  </Button>
+                {(capabilities.canUpdateConsultation || capabilities.canEditClinical) && (
+                  <div className="rounded-2xl border border-slate-200 p-4">
+                    <p className="mb-1 text-sm font-bold text-ink-900">Consultation</p>
+                    <p className="mb-3 text-sm font-bold text-slate-600">
+                      Status: {prettyStatus(submission.consultationStatus)}
+                      {submission.consultationStatus === 'COMPLETED' && submission.consultationCompletedAt
+                        ? ` · ${formatWhen(submission.consultationCompletedAt)}`
+                        : ''}
+                    </p>
+                    <Button onClick={async () => {
+                      const next = submission.consultationStatus === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
+                      try {
+                        const path = capabilities.canEditClinical
+                          ? `/doctor/patients/${id}/consultation`
+                          : `/submissions/${id}/consultation`;
+                        await api.patch(path, { status: next });
+                        toast.success(next === 'COMPLETED' ? 'Consultation marked complete' : 'Consultation reopened as pending');
+                        await load();
+                      } catch (error) { toast.error(errorMessage(error)); }
+                    }}>
+                      {submission.consultationStatus === 'COMPLETED' ? 'Reopen consultation' : 'Mark consultation complete'}
+                    </Button>
+                  </div>
                 )}
               </div>
             </section>

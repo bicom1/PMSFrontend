@@ -85,7 +85,15 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
             { key: 'doctorName', header: 'Doctor' },
             { key: 'formDate', header: 'Date', render: (row) => row.formDate },
             { key: 'bookingStatus', header: 'Booking', render: (row) => <Badge tone={statusTone(row.bookingStatus)}>{row.bookingStatus.replaceAll('_', ' ')}</Badge> },
-            ...(doctorMode ? [{ key: 'consultationStatus', header: 'Consultation', render: (row) => <Badge tone={statusTone(row.consultationStatus)}>{row.consultationStatus}</Badge> }] : []),
+            {
+              key: 'consultationStatus',
+              header: 'Consultation',
+              render: (row) => (
+                <Badge tone={statusTone(row.consultationStatus)}>
+                  {String(row.consultationStatus || 'PENDING').replaceAll('_', ' ')}
+                </Badge>
+              ),
+            },
             { key: 'createdAt', header: 'Submitted', render: (row) => formatWhen(row.createdAt) },
           ]}
         />
