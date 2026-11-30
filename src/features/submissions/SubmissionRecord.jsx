@@ -71,14 +71,19 @@ export default function SubmissionRecord({ id }) {
       queryClient.invalidateQueries({ queryKey: ['submissions'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     }).catch((error) => { if (active) toast.error(errorMessage(error)); });
-    queryClient.fetchQuery({
-      queryKey: ['directory-doctors'],
-      queryFn: () => api.get('/directory/doctors', { limit: '100' }),
-      staleTime: 5 * 60_000,
-    }).then((body) => {
-      if (!active) return;
-      setDoctors(Array.isArray(body.data) ? body.data : (body.data?.items || []));
-    }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load doctors'); });
+    (async () => {
+      try {
+        const all = await queryClient.fetchQuery({
+          queryKey: ['directory-doctors'],
+          queryFn: () => api.get('/directory/doctors', { limit: '100' }),
+          staleTime: 5 * 60_000,
+        });
+        if (!active) return;
+        setDoctors(Array.isArray(all.data) ? all.data : (all.data?.items || []));
+      } catch (error) {
+        if (active) toast.error(errorMessage(error) || 'Could not load doctors');
+      }
+    })();
     queryClient.fetchQuery({
       queryKey: ['procedures', 'active'],
       queryFn: () => api.get('/procedures', { active: 'true' }),
@@ -102,15 +107,22 @@ export default function SubmissionRecord({ id }) {
   const patient = record?.patient;
   const capabilities = record?.capabilities;
   const departmentDoctors = useMemo(() => {
-    if (!submission) return [];
-    const dept = submission.department;
-    return (doctors || []).filter((doctor) => {
-      const sameDept = (doctor.departments || []).some((item) => item.code === dept || String(item.id || item._id) === String(submission.departmentId || ''));
-      return sameDept || String(doctor.id) === String(submission.doctorId || doctorId);
+    if (!submission) return doctors || [];
+    const dept = String(submission.department || '').toUpperCase();
+    const deptId = String(submission.departmentId || '');
+    const filtered = (doctors || []).filter((doctor) => {
+      const sameDept = (doctor.departments || []).some((item) => {
+        const code = String(item.code || '').toUpperCase();
+        const id = String(item.id || item._id || '');
+        return code === dept || (deptId && id === deptId);
+      });
+      return sameDept || String(doctor.id) === String(submission.doctorId || doctorId || '');
     });
+    // If filtering yields nothing, still show all doctors so staff can assign.
+    return filtered.length ? filtered : (doctors || []);
   }, [doctors, submission, doctorId]);
   const doctorOptions = useMemo(
-    () => departmentDoctors.map((doctor) => ({ value: String(doctor.id), label: doctor.fullName })),
+    () => departmentDoctors.map((doctor) => ({ value: String(doctor.id), label: doctor.fullName || doctor.username || 'Doctor' })),
     [departmentDoctors],
   );
   const procedureOptions = useMemo(
@@ -248,58 +260,54 @@ export default function SubmissionRecord({ id }) {
                     <Button variant="secondary" onClick={() => saveBooking('NOT_BOOKED')} disabled={submission.bookingStatus === 'NOT_BOOKED'}><CalendarX size={18} /> Mark not booked</Button>
                   </div>
                 )}
-                {capabilities.canReassign && (
-                  <div className="space-y-4">
-                    {capabilities.canChangeDoctor && (
-                      <div className="rounded-2xl border border-slate-200 p-4">
-                        <p className="mb-1 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Assign / reassign doctor</p>
-                        <p className="mb-3 text-sm font-bold text-slate-600">
-                          Current doctor: {submission.doctorName || 'Not assigned'}
-                        </p>
-                        <div className="grid gap-3">
-                          <SearchableSelect
-                            label="Doctor"
-                            placeholder="Select doctor"
-                            value={doctorId}
-                            onChange={(value) => setDoctorId(value ? String(value) : '')}
-                            options={doctorOptions}
-                          />
-                          {!doctorOptions.length && (
-                            <p className="text-xs font-bold text-rose-600">No doctors are assigned to this department yet.</p>
-                          )}
-                          <Button onClick={reassignDoctor} disabled={!doctorId || String(doctorId) === String(submission.doctorId || '')}>
-                            <UserRoundPen size={18} /> {submission.doctorId ? 'Reassign doctor' : 'Assign doctor'}
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-                    <div className="rounded-2xl border border-slate-200 p-4">
-                      <p className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-900">Visit details</p>
-                      <div className="grid gap-3">
-                        <SearchableSelect
-                          label="Procedure"
-                          placeholder="Select procedure"
-                          value={procedureId}
-                          onChange={(value) => setProcedureId(value ? String(value) : '')}
-                          options={procedureOptions}
-                        />
-                        <SearchableSelect
-                          label="Referred by"
-                          placeholder="Select referral source"
-                          value={referredBy}
-                          onChange={(value) => setReferredBy(value ? String(value) : '')}
-                          options={referralOptions}
-                        />
-                        {referrals.find((item) => item.value === referredBy)?.allowOther && (
-                          <Field label="Other referral">
-                            <TextInput value={referredByOther} onChange={(event) => setReferredByOther(event.target.value)} placeholder="Specify referral source" />
-                          </Field>
-                        )}
-                        <Field label="Form date">
-                          <TextInput type="date" max={clinicToday()} value={formDate} onChange={(event) => setFormDate(event.target.value)} />
+                {(capabilities.canReassign || capabilities.canChangeDoctor || capabilities.canBook) && (
+                  <div className="rounded-2xl border border-slate-200 p-4">
+                    <p className="mb-1 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Visit details</p>
+                    <p className="mb-3 text-sm font-bold text-slate-600">
+                      {submission.department === 'SKIN' ? 'Skin' : submission.department === 'SURGERY' ? 'Surgery' : submission.department}
+                      {' · '}
+                      Current doctor: {submission.doctorName || 'Not assigned'}
+                    </p>
+                    <div className="grid gap-3">
+                      <SearchableSelect
+                        label="Doctor"
+                        placeholder="Select doctor"
+                        value={doctorId}
+                        onChange={(value) => setDoctorId(value ? String(value) : '')}
+                        options={doctorOptions}
+                      />
+                      {!doctorOptions.length && (
+                        <p className="text-xs font-bold text-rose-600">No doctors are available for this department yet.</p>
+                      )}
+                      <Button
+                        onClick={reassignDoctor}
+                        disabled={!doctorId || String(doctorId) === String(submission.doctorId || '')}
+                      >
+                        <UserRoundPen size={18} /> {submission.doctorId ? 'Reassign doctor' : 'Assign doctor'}
+                      </Button>
+                      <SearchableSelect
+                        label="Procedure"
+                        placeholder="Select procedure"
+                        value={procedureId}
+                        onChange={(value) => setProcedureId(value ? String(value) : '')}
+                        options={procedureOptions}
+                      />
+                      <SearchableSelect
+                        label="Referred by"
+                        placeholder="Select referral source"
+                        value={referredBy}
+                        onChange={(value) => setReferredBy(value ? String(value) : '')}
+                        options={referralOptions}
+                      />
+                      {referrals.find((item) => item.value === referredBy)?.allowOther && (
+                        <Field label="Other referral">
+                          <TextInput value={referredByOther} onChange={(event) => setReferredByOther(event.target.value)} placeholder="Specify referral source" />
                         </Field>
-                        <Button variant="secondary" onClick={saveVisitDetails}>Save visit details</Button>
-                      </div>
+                      )}
+                      <Field label="Form date">
+                        <TextInput type="date" max={clinicToday()} value={formDate} onChange={(event) => setFormDate(event.target.value)} />
+                      </Field>
+                      <Button variant="secondary" onClick={saveVisitDetails}>Save visit details</Button>
                     </div>
                   </div>
                 )}
