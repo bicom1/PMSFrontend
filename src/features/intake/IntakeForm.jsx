@@ -316,13 +316,17 @@ export default function IntakeForm({ departmentCode }) {
       return;
     }
     const customFields = activeFields.filter((field) => !field.isSystem);
+    const matchedId = existingId || identity?.exactMatch?.id || identity?.cnicConflict?.id || '';
+    const submitMode = matchedId && (mode === 'attach' || identity?.exactMatch || identity?.status === 'EXACT' || identity?.status === 'EXACT_PHONE_CHANGE' || identity?.status === 'CNIC_NAME_CONFLICT')
+      ? 'attach'
+      : mode;
     const payload = {
       departmentCode,
-      mode,
-      existingPatientId: existingId || undefined,
+      mode: submitMode === 'attach' && matchedId ? 'attach' : 'new',
+      existingPatientId: submitMode === 'attach' && matchedId ? matchedId : undefined,
       acknowledgePhoneConflict: ackConflict,
-      confirmIdentityLink: linkIdentity,
-      acceptPhoneUpdate: acceptPhone || identity?.status === 'EXACT_PHONE_CHANGE',
+      confirmIdentityLink: linkIdentity || Boolean(identity?.crossDepartmentCandidate?.canAutoLink),
+      acceptPhoneUpdate: acceptPhone || identity?.status === 'EXACT_PHONE_CHANGE' || Boolean(identity?.exactMatch),
       policyVersionId: policy.versionId,
       policyAcknowledged: true,
       patient: {
@@ -377,17 +381,50 @@ export default function IntakeForm({ departmentCode }) {
       return;
     } catch (error) {
       const details = error.response?.data?.errors;
-      if (details?.code === 'EXACT_MATCH' || details?.code === 'CNIC_NAME_CONFLICT') {
+      if (details?.code === 'EXACT_MATCH' && details.exactMatch?.id) {
+        applyMatch(details.exactMatch);
+        setMode('attach');
+        setExistingId(details.exactMatch.id);
         setIdentity(details);
-        if (details.exactMatch) {
-          applyMatch(details.exactMatch);
+        try {
+          const retry = {
+            ...payload,
+            mode: 'attach',
+            existingPatientId: details.exactMatch.id,
+            acceptPhoneUpdate: true,
+            confirmIdentityLink: true,
+          };
+          const body = await api.post('/submissions', retry);
+          toast.success(`Form submitted. ${body.data.patient.patientCode}`);
+          queryClient.invalidateQueries({ queryKey: ['submissions'] });
+          queryClient.invalidateQueries({ queryKey: ['alerts'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          queryClient.invalidateQueries({ queryKey: ['patients'] });
+          const chooser = location.pathname.startsWith('/admin/')
+            ? '/admin/patients/new'
+            : '/manager/patients/new';
+          navigate(chooser, { replace: true });
+          return;
+        } catch (retryError) {
+          toast.error(errorMessage(retryError));
+        }
+      } else if (details?.code === 'CNIC_NAME_CONFLICT') {
+        setIdentity(details);
+        if (details.cnicConflict?.id) {
           setMode('attach');
-          setExistingId(details.exactMatch.id);
+          setExistingId(details.cnicConflict.id);
         }
         setConflictOpen(true);
       } else if (details?.code === 'PHONE_CONFLICT') {
         setIdentity(details);
         setConflictOpen(true);
+      } else if (details?.code === 'PHONE_UPDATE_REQUIRED' && details.exactMatch?.id) {
+        applyMatch(details.exactMatch);
+        setMode('attach');
+        setExistingId(details.exactMatch.id);
+        setAcceptPhone(true);
+        setConflictOpen(true);
+        toast.error('Confirm the contact number update, then submit again.');
       } else if (details?.code === 'POLICY_CHANGED') {
         setPolicy(details.policy);
         toast.error(errorMessage(error));
@@ -577,12 +614,25 @@ export default function IntakeForm({ departmentCode }) {
             </div>
           </div>
         )}
-        {(identity?.status === 'CNIC_NAME_CONFLICT' || identity?.exactMatch) && identity?.status !== 'PHONE_CONFLICT' && (
+        {identity?.status === 'CNIC_NAME_CONFLICT' && (
           <div className="space-y-3 text-sm">
-            <p>This CNIC already belongs to an existing patient. Continue to attach this visit to that record.</p>
+            <p>This CNIC already belongs to an existing patient. Continue to attach this new visit to that record. No correction reason is required.</p>
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setConflictOpen(false)}>Close</Button>
-              <Button onClick={() => setConflictOpen(false)}>Continue</Button>
+              <Button onClick={() => { setMode('attach'); if (identity?.cnicConflict?.id) setExistingId(identity.cnicConflict.id); setConflictOpen(false); }}>Attach to existing patient</Button>
+            </div>
+          </div>
+        )}
+        {identity?.status === 'PHONE_UPDATE_REQUIRED' && (
+          <div className="space-y-3 text-sm">
+            <p>The contact number differs from the saved patient record. Confirm the update to continue.</p>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={acceptPhone} onChange={(event) => setAcceptPhone(event.target.checked)} />
+              Update the saved contact number
+            </label>
+            <div className="flex justify-end gap-2">
+              <Button variant="secondary" onClick={() => setConflictOpen(false)}>Close</Button>
+              <Button disabled={!acceptPhone} onClick={() => setConflictOpen(false)}>Continue</Button>
             </div>
           </div>
         )}
