@@ -195,6 +195,12 @@ export default function SubmissionRecord({ id }) {
   );
 
   if (!record) return <Spinner label="Opening record" />;
+  const isSurgeryVisit = submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
+  // Managers/admins can add or update surgery department fields on overview (same staff gate as visit details).
+  const canEditSurgeryDetails = Boolean(
+    capabilities.canEditSurgeryDetails
+    || (capabilities.canEditOperational && isSurgeryVisit),
+  );
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
     if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? capabilities.canViewClinical;
@@ -438,21 +444,21 @@ export default function SubmissionRecord({ id }) {
             </section>
           </div>
 
-          {(submission.department === 'SURGERY' || record.surgeryDetails || capabilities.canEditSurgeryDetails) && (
+          {isSurgeryVisit && (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><FileText size={20} /></span>
                 <div>
                   <h2 className="text-xl font-bold text-ink-900">Department details</h2>
                   <p className="text-base font-bold text-slate-600">
-                    {capabilities.canEditSurgeryDetails
-                      ? 'Fill or update surgery fields here if they were skipped at intake'
+                    {canEditSurgeryDetails
+                      ? 'If these were not filled at intake, the clinic manager can add or update them here'
                       : 'Surgery department details for this visit'}
                   </p>
                 </div>
               </div>
               <div className="space-y-4 p-5">
-                {capabilities.canEditSurgeryDetails ? (
+                {canEditSurgeryDetails ? (
                   <div className="grid gap-3 md:grid-cols-2">
                     <SearchableSelect
                       label="Anesthesia type"
