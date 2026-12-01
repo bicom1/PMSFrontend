@@ -1,6 +1,7 @@
 import { CalendarCheck, CalendarX, Download, FileText, Printer, Stethoscope, StickyNote, UserRoundPen } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useSelector } from 'react-redux';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
 import { Badge, Button, Field, PageHeader, Spinner, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
@@ -42,6 +43,8 @@ function surgeryDetailRows(details) {
 export default function SubmissionRecord({ id }) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const userRole = useSelector((state) => state.auth.user?.role);
+  const detailPath = userRole === 'DOCTOR' ? `/doctor/patients/${id}` : `/submissions/${id}`;
   const [record, setRecord] = useState(null);
   const [tab, setTab] = useState('Overview');
   const [doctors, setDoctors] = useState([]);
@@ -99,8 +102,8 @@ export default function SubmissionRecord({ id }) {
 
   async function load() {
     const body = await queryClient.fetchQuery({
-      queryKey: ['submission', id],
-      queryFn: () => api.get(`/submissions/${id}`),
+      queryKey: ['submission', id, detailPath],
+      queryFn: () => api.get(detailPath),
       staleTime: 0,
     });
     applyRecord(body);
@@ -113,9 +116,10 @@ export default function SubmissionRecord({ id }) {
   useEffect(() => {
     let active = true;
     // Always hit the API so staff review (shared unread) is marked when either admin or manager opens.
+    // Doctors load via /doctor/patients so assigned doctors always receive department form details.
     queryClient.fetchQuery({
-      queryKey: ['submission', id],
-      queryFn: () => api.get(`/submissions/${id}`),
+      queryKey: ['submission', id, detailPath],
+      queryFn: () => api.get(detailPath),
       staleTime: 0,
     }).then((body) => {
       if (!active) return;
@@ -164,7 +168,7 @@ export default function SubmissionRecord({ id }) {
       setSurgeryOptions(Object.fromEntries(entries));
     }).catch(() => {});
     return () => { active = false; };
-  }, [id, queryClient, toast]);
+  }, [id, detailPath, queryClient, toast]);
 
   const submission = record?.submission;
   const patient = record?.patient;
@@ -227,10 +231,15 @@ export default function SubmissionRecord({ id }) {
     capabilities.canEditSurgeryDetails
     || (capabilities.canEditOperational && isSurgeryVisit),
   );
-  // Doctors, managers, and admins can view department form details for the patient.
+  // Assigned doctors, managers, and admins can view Skin/Surgery department form details.
   const canViewDepartmentDetails = Boolean(
     capabilities.canViewDepartmentDetails
-    ?? (capabilities.canEditOperational || capabilities.canViewClinical || capabilities.canEditClinical),
+    || capabilities.canEditOperational
+    || capabilities.canViewClinical
+    || capabilities.canEditClinical
+    || userRole === 'DOCTOR'
+    || userRole === 'ADMIN'
+    || userRole === 'CLINIC_MANAGER',
   );
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
