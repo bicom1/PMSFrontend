@@ -14,6 +14,31 @@ function prettyStatus(status) {
   return String(status || '—').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function surgeryDetailRows(details) {
+  if (!details) {
+    return [
+      ['Anesthesia type', ''],
+      ['Diet', ''],
+      ['Blood test status', ''],
+      ['Location of surgery', ''],
+      ['MRI', ''],
+      ['Surgery cost', ''],
+      ['Follow-up sessions', ''],
+      ['Any other', ''],
+    ];
+  }
+  return [
+    ['Anesthesia type', details.anesthesiaTypeLabel || details.anesthesiaType],
+    ['Diet', details.dietLabel || details.diet],
+    ['Blood test status', details.bloodTestStatusLabel || details.bloodTestStatus],
+    ['Location of surgery', details.locationOfSurgeryLabel || details.locationOfSurgery],
+    ['MRI', details.mriLabel || details.mri],
+    ['Surgery cost', details.surgeryCost],
+    ['Follow-up sessions', details.followUpSessions],
+    ['Any other', details.anyOther],
+  ];
+}
+
 export default function SubmissionRecord({ id }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -196,10 +221,16 @@ export default function SubmissionRecord({ id }) {
 
   if (!record) return <Spinner label="Opening record" />;
   const isSurgeryVisit = submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
+  const isSkinVisit = submission.department === 'SKIN' || Boolean(record.skinDetails);
   // Managers/admins can add or update surgery department fields on overview (same staff gate as visit details).
   const canEditSurgeryDetails = Boolean(
     capabilities.canEditSurgeryDetails
     || (capabilities.canEditOperational && isSurgeryVisit),
+  );
+  // Doctors, managers, and admins can view department form details for the patient.
+  const canViewDepartmentDetails = Boolean(
+    capabilities.canViewDepartmentDetails
+    ?? (capabilities.canEditOperational || capabilities.canViewClinical || capabilities.canEditClinical),
   );
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
@@ -444,7 +475,7 @@ export default function SubmissionRecord({ id }) {
             </section>
           </div>
 
-          {isSurgeryVisit && (
+          {canViewDepartmentDetails && isSurgeryVisit && (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><FileText size={20} /></span>
@@ -452,8 +483,8 @@ export default function SubmissionRecord({ id }) {
                   <h2 className="text-xl font-bold text-ink-900">Department details</h2>
                   <p className="text-base font-bold text-slate-600">
                     {canEditSurgeryDetails
-                      ? 'If these were not filled at intake, the clinic manager can add or update them here'
-                      : 'Surgery department details for this visit'}
+                      ? 'If these were not filled at intake, the clinic manager or admin can add or update them here'
+                      : 'Surgery form details for this patient — visible to the assigned doctor and clinic staff'}
                   </p>
                 </div>
               </div>
@@ -536,13 +567,43 @@ export default function SubmissionRecord({ id }) {
                   </div>
                 ) : (
                   <div className="grid gap-3 md:grid-cols-2">
-                    {[['Anesthesia type', record.surgeryDetails?.anesthesiaTypeLabel], ['Diet', record.surgeryDetails?.dietLabel], ['Blood test status', record.surgeryDetails?.bloodTestStatusLabel], ['Location of surgery', record.surgeryDetails?.locationOfSurgeryLabel], ['MRI', record.surgeryDetails?.mriLabel], ['Surgery cost', record.surgeryDetails?.surgeryCost], ['Follow-up sessions', record.surgeryDetails?.followUpSessions], ['Any other', record.surgeryDetails?.anyOther]].map(([label, value]) => (
+                    {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
                       <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
                         <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
                         <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
                       </div>
                     ))}
+                    {record.surgeryDetails?.fields?.map((field) => (
+                      <div key={field.key} className="rounded-xl bg-slate-50 px-3 py-2">
+                        <p className="text-xs uppercase tracking-wide text-slate-400">{field.label}</p>
+                        <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
+                      </div>
+                    ))}
                   </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {canViewDepartmentDetails && isSkinVisit && (
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+              <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
+                <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><FileText size={20} /></span>
+                <div>
+                  <h2 className="text-xl font-bold text-ink-900">Department details</h2>
+                  <p className="text-base font-bold text-slate-600">Skin form details for this patient — visible to the assigned doctor and clinic staff</p>
+                </div>
+              </div>
+              <div className="grid gap-3 p-5 md:grid-cols-2">
+                {(record.skinDetails?.fields || []).length ? (
+                  record.skinDetails.fields.map((field) => (
+                    <div key={field.key} className="rounded-xl bg-slate-50 px-3 py-2">
+                      <p className="text-xs uppercase tracking-wide text-slate-400">{field.label}</p>
+                      <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="md:col-span-2 text-sm font-bold text-slate-600">No additional skin fields have been configured for this visit.</p>
                 )}
               </div>
             </section>
@@ -555,13 +616,29 @@ export default function SubmissionRecord({ id }) {
           {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', submission.weightKg ? `${submission.weightKg} kg` : ''], ['Height', formatHeight(submission.heightCm)], ['Referred by', submission.referredByOther || submission.referredByLabel]].map(([label, value]) => (
             <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
           ))}
-          {record.surgeryDetails && <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
-            <p className="md:col-span-2 text-sm text-amber-800">Surgery fields are provisional pending clinic confirmation. Cost is not a payment.</p>
-            {[['Anesthesia type', record.surgeryDetails.anesthesiaTypeLabel], ['Diet', record.surgeryDetails.dietLabel], ['Blood test status', record.surgeryDetails.bloodTestStatusLabel], ['Location of surgery', record.surgeryDetails.locationOfSurgeryLabel], ['MRI', record.surgeryDetails.mriLabel], ['Surgery cost', record.surgeryDetails.surgeryCost], ['Follow-up sessions', record.surgeryDetails.followUpSessions], ['Any other', record.surgeryDetails.anyOther]].map(([label, value]) => <div key={label}><p className="text-slate-400">{label}</p><p>{value || '—'}</p></div>)}
-          </div>}
-          {record.skinDetails && <div className="md:col-span-2 rounded-xl bg-amber-50 p-4 text-amber-900">Skin-specific fields are pending clinic confirmation. {record.skinDetails.fields?.length ? '' : 'No additional skin fields have been configured.'}
-            <div className="mt-3 grid gap-2 md:grid-cols-2">{record.skinDetails.fields?.map((field) => <div key={field.key}><p className="text-slate-500">{field.label}</p><p>{field.value || '—'}</p></div>)}</div>
-          </div>}
+          {(record.surgeryDetails || isSurgeryVisit) && (
+            <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
+              <p className="md:col-span-2 text-sm text-amber-800">Surgery department details. Cost is not a payment.</p>
+              {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
+                <div key={label}><p className="text-slate-400">{label}</p><p>{value || '—'}</p></div>
+              ))}
+              {record.surgeryDetails?.fields?.map((field) => (
+                <div key={field.key}><p className="text-slate-400">{field.label}</p><p>{field.value || '—'}</p></div>
+              ))}
+            </div>
+          )}
+          {record.skinDetails && (
+            <div className="md:col-span-2 rounded-xl bg-amber-50 p-4 text-amber-900">
+              Skin form details
+              <div className="mt-3 grid gap-2 md:grid-cols-2">
+                {(record.skinDetails.fields || []).length
+                  ? record.skinDetails.fields.map((field) => (
+                    <div key={field.key}><p className="text-slate-500">{field.label}</p><p>{field.value || '—'}</p></div>
+                  ))
+                  : <p className="text-sm">No additional skin fields have been configured.</p>}
+              </div>
+            </div>
+          )}
           <div className="md:col-span-2 text-xs text-slate-500">Policy acknowledged {formatWhen(submission.policyAcknowledgement?.acknowledgedAt)}.</div>
         </section>
       )}
@@ -611,10 +688,16 @@ export default function SubmissionRecord({ id }) {
                               <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
                             </div>
                           ))}
-                          {surgery && [['Anesthesia', surgery.anesthesiaTypeLabel], ['Diet', surgery.dietLabel], ['Blood test', surgery.bloodTestStatusLabel], ['Location', surgery.locationOfSurgeryLabel], ['MRI', surgery.mriLabel], ['Cost', surgery.surgeryCost], ['Follow-up sessions', surgery.followUpSessions], ['Any other', surgery.anyOther]].map(([label, value]) => (
+                          {surgery && surgeryDetailRows(surgery).map(([label, value]) => (
                             <div key={label} className="rounded-xl bg-teal-50 px-3 py-2">
                               <p className="text-xs uppercase tracking-wide text-teal-700">{label}</p>
                               <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
+                            </div>
+                          ))}
+                          {surgery?.fields?.map((field) => (
+                            <div key={field.key} className="rounded-xl bg-teal-50 px-3 py-2">
+                              <p className="text-xs uppercase tracking-wide text-teal-700">{field.label}</p>
+                              <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
                             </div>
                           ))}
                           {skin?.fields?.map((field) => (
