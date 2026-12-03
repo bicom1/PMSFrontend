@@ -79,6 +79,7 @@ export default function SubmissionRecord({ id }) {
     SURGERY_LOCATION: [],
     MRI_STATUS: [],
   });
+  const [skinForm, setSkinForm] = useState([]);
 
   function applyRecord(body) {
     setRecord(body.data);
@@ -100,6 +101,16 @@ export default function SubmissionRecord({ id }) {
       anyOther: surgery.anyOther || '',
     });
     setLinkedDoctorId(body.data.linkedVisit?.doctorId ? String(body.data.linkedVisit.doctorId) : '');
+    const savedSkin = new Map((body.data.skinDetails?.fields || []).map((field) => [field.key, field.value || '']));
+    const definitions = body.data.departmentFields?.length
+      ? body.data.departmentFields
+      : (body.data.skinDetails?.fields || []).map((field) => ({ key: field.key, label: field.label }));
+    setSkinForm(definitions.map((field) => ({
+      key: field.key,
+      label: field.label,
+      value: savedSkin.has(field.key) ? savedSkin.get(field.key) : '',
+      placeholder: field.placeholder || '',
+    })));
   }
 
   async function load() {
@@ -246,6 +257,13 @@ export default function SubmissionRecord({ id }) {
     capabilities.canEditSurgeryDetails
     || (capabilities.canEditOperational && isSurgeryVisit),
   );
+  const canEditSkinDetails = Boolean(
+    capabilities.canEditSkinDetails
+    || (capabilities.canEditOperational && isSkinVisit),
+  );
+  const skinDisplayFields = skinForm.length
+    ? skinForm
+    : (record.skinDetails?.fields || []).map((field) => ({ key: field.key, label: field.label, value: field.value || '' }));
   // Assigned doctors, managers, and admins can view Skin/Surgery department form details.
   const canViewDepartmentDetails = Boolean(
     capabilities.canViewDepartmentDetails
@@ -372,6 +390,16 @@ export default function SubmissionRecord({ id }) {
         anyOther: surgeryForm.anyOther || '',
       });
       toast.success('Surgery department details saved');
+      await load();
+    } catch (error) { toast.error(errorMessage(error)); }
+  }
+
+  async function saveSkinDetails() {
+    try {
+      await api.patch(`/submissions/${id}/skin-details`, {
+        fields: skinForm.map((field) => ({ key: field.key, value: field.value || '' })),
+      });
+      toast.success('Skin department details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -708,19 +736,50 @@ export default function SubmissionRecord({ id }) {
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><FileText size={20} /></span>
                 <div>
                   <h2 className="text-xl font-bold text-ink-900">Department details</h2>
-                  <p className="text-base font-bold text-slate-600">Skin form details for this patient — visible to the assigned doctor and clinic staff</p>
+                  <p className="text-base font-bold text-slate-600">
+                    {canEditSkinDetails
+                      ? 'If these were not filled at intake, the clinic manager or admin can add or update them here'
+                      : 'Skin form details for this patient — visible to the assigned doctor and clinic staff'}
+                  </p>
                 </div>
               </div>
-              <div className="grid gap-3 p-5 md:grid-cols-2">
-                {(record.skinDetails?.fields || []).length ? (
-                  record.skinDetails.fields.map((field) => (
-                    <div key={field.key} className="rounded-xl bg-slate-50 px-3 py-2">
-                      <p className="text-xs uppercase tracking-wide text-slate-400">{field.label}</p>
-                      <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
+              <div className="space-y-4 p-5">
+                {canEditSkinDetails ? (
+                  skinDisplayFields.length ? (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {skinDisplayFields.map((field) => (
+                        <Field key={field.key} label={field.label}>
+                          <TextInput
+                            value={field.value || ''}
+                            onChange={(event) => setSkinForm((current) => current.map((item) => (
+                              item.key === field.key ? { ...item, value: event.target.value } : item
+                            )))}
+                            placeholder={field.placeholder || `Enter ${String(field.label || '').toLowerCase()}`}
+                          />
+                        </Field>
+                      ))}
+                      <div className="md:col-span-2">
+                        <Button onClick={saveSkinDetails}>Save department details</Button>
+                      </div>
                     </div>
-                  ))
+                  ) : (
+                    <p className="text-sm font-bold text-slate-600">
+                      No skin department fields are configured yet. Add them in Form management → Skin, then fill them here.
+                    </p>
+                  )
                 ) : (
-                  <p className="md:col-span-2 text-sm font-bold text-slate-600">No additional skin fields have been configured for this visit.</p>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {skinDisplayFields.length ? (
+                      skinDisplayFields.map((field) => (
+                        <div key={field.key} className="rounded-xl bg-slate-50 px-3 py-2">
+                          <p className="text-xs uppercase tracking-wide text-slate-400">{field.label}</p>
+                          <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="md:col-span-2 text-sm font-bold text-slate-600">No additional skin fields have been configured for this visit.</p>
+                    )}
+                  </div>
                 )}
               </div>
             </section>
@@ -755,8 +814,8 @@ export default function SubmissionRecord({ id }) {
             <div className="md:col-span-2 rounded-xl bg-amber-50 p-4 text-amber-900">
               <p className="font-bold text-ink-900">Skin department details</p>
               <div className="mt-3 grid gap-2 md:grid-cols-2">
-                {(record.skinDetails?.fields || []).length
-                  ? record.skinDetails.fields.map((field) => (
+                {skinDisplayFields.length
+                  ? skinDisplayFields.map((field) => (
                     <div key={field.key}><p className="text-slate-500">{field.label}</p><p className="font-bold text-slate-800">{field.value || '—'}</p></div>
                   ))
                   : <p className="text-sm font-bold text-slate-600">No additional skin fields have been configured for this visit.</p>}
