@@ -728,16 +728,19 @@ export default function SubmissionRecord({ id }) {
                       options={mriOptions}
                       allowCustom
                     />
-                    <Field label="Surgery cost">
-                      <TextInput
-                        type="number"
-                        min="0"
-                        step="1"
-                        value={surgeryForm.surgeryCost}
-                        onChange={(event) => setSurgeryForm((current) => ({ ...current, surgeryCost: event.target.value }))}
-                        placeholder="Enter surgery cost"
-                      />
-                    </Field>
+                    <div>
+                      <Field label="Surgery cost">
+                        <TextInput
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={surgeryForm.surgeryCost}
+                          onChange={(event) => setSurgeryForm((current) => ({ ...current, surgeryCost: event.target.value }))}
+                          placeholder="Enter any amount (not a payment)"
+                        />
+                      </Field>
+                      <p className="mt-1 text-xs font-bold text-amber-800">Cost is not a payment — you can enter any amount.</p>
+                    </div>
                     <Field label="Follow-up sessions">
                       <TextInput
                         type="number"
@@ -853,7 +856,7 @@ export default function SubmissionRecord({ id }) {
           {(record.surgeryDetails || isSurgeryVisit) && (
             <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
               <p className="md:col-span-2 text-sm font-bold text-ink-900">Surgery department details</p>
-              <p className="md:col-span-2 text-sm text-amber-800">Cost is not a payment.</p>
+              <p className="md:col-span-2 text-sm text-amber-800">Cost is not a payment — you can enter any amount.</p>
               {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
                 <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
               ))}

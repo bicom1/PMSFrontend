@@ -539,6 +539,22 @@ export default function IntakeForm({ departmentCode }) {
     if (field.fieldType === 'textarea') {
       return <Field key={field.key} label={field.label} error={errors[field.key]?.message}><TextArea {...register(field.key)} /></Field>;
     }
+    if (field.key === 'surgeryCost') {
+      return (
+        <div key={field.key}>
+          <Field label={field.label} error={errors[field.key]?.message}>
+            <TextInput
+              type="number"
+              min="0"
+              step="any"
+              {...register(field.key)}
+              placeholder={field.placeholder || 'Enter any amount (not a payment)'}
+            />
+          </Field>
+          <p className="mt-1 text-xs font-bold text-amber-800">Cost is not a payment — you can enter any amount.</p>
+        </div>
+      );
+    }
     return (
       <Field key={field.key} label={field.label} error={errors[field.key]?.message}>
         <TextInput
