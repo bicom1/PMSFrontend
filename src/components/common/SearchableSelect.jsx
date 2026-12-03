@@ -20,7 +20,7 @@ function parseCustom(text, { kind, min, max, exclusiveMin, integer, maxLength })
 
 export default function SearchableSelect({
   label, value, onChange, options, placeholder = 'Search', error, disabled,
-  allowCustom = false, customKind = 'text', customMin, customMax, customExclusiveMin, customInteger = false, customMaxLength = 80, unit = '',
+  allowCustom = false, clearable = false, customKind = 'text', customMin, customMax, customExclusiveMin, customInteger = false, customMaxLength = 80, unit = '',
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -51,20 +51,41 @@ export default function SearchableSelect({
     setQuery('');
   }
 
+  function clearSelection(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    onChange('');
+    setOpen(false);
+    setQuery('');
+  }
+
   return (
     <div ref={rootRef} className="relative min-w-0">
       {label && <span className="label">{label}</span>}
-      <button
-        type="button"
-        disabled={disabled}
-        aria-expanded={open}
-        aria-controls={listId}
-        className="field flex items-center justify-between gap-2 text-left"
-        onClick={() => setOpen((current) => !current)}
-      >
-        <span className={`min-w-0 flex-1 truncate ${hasValue ? 'text-slate-800' : 'text-slate-400'}`}>{buttonText}</span>
-        <ChevronDown size={18} className="shrink-0 text-slate-400" />
-      </button>
+      <div className="field flex items-center gap-1 text-left">
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={open}
+          aria-controls={listId}
+          className="flex min-w-0 flex-1 items-center justify-between gap-2 bg-transparent text-left outline-none"
+          onClick={() => setOpen((current) => !current)}
+        >
+          <span className={`min-w-0 flex-1 truncate ${hasValue ? 'text-slate-800' : 'text-slate-400'}`}>{buttonText}</span>
+          <ChevronDown size={18} className="shrink-0 text-slate-400" />
+        </button>
+        {clearable && hasValue && !disabled && (
+          <button
+            type="button"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+            aria-label="Clear selection"
+            title="Clear selection"
+            onClick={clearSelection}
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
       {open && (
         <>
           <button type="button" className="fixed inset-0 z-40 bg-ink-950/40 sm:hidden" aria-label="Close list" onClick={() => setOpen(false)} />
@@ -86,6 +107,13 @@ export default function SearchableSelect({
               }}
             />
             <ul className="min-h-0 flex-1 overflow-auto py-1">
+              {clearable && hasValue && (
+                <li>
+                  <button type="button" className="w-full break-words px-3 py-3 text-left text-base font-bold text-rose-700 hover:bg-rose-50" onClick={() => commit('')}>
+                    Clear selection
+                  </button>
+                </li>
+              )}
               {filtered.length === 0 && !custom?.value && <li className={`px-3 py-3 text-base ${custom?.error ? 'text-rose-600' : 'text-slate-400'}`}>{custom?.error || 'No matches'}</li>}
               {custom?.value && (
                 <li>

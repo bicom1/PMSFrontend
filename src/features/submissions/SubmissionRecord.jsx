@@ -279,7 +279,15 @@ export default function SubmissionRecord({ id }) {
 
   async function reassignDoctor() {
     if (!doctorId) {
-      toast.error('Select a doctor to assign');
+      if (!submission.doctorId) {
+        toast.error('Select a doctor to assign');
+        return;
+      }
+      try {
+        await api.patch(`/submissions/${id}/visit`, { doctorId: null });
+        toast.success('Doctor cleared');
+        await load();
+      } catch (error) { toast.error(errorMessage(error)); }
       return;
     }
     if (String(doctorId) === String(submission.doctorId || '')) {
@@ -326,7 +334,19 @@ export default function SubmissionRecord({ id }) {
       return;
     }
     if (!linkedDoctorId) {
-      toast.error('Select a doctor for the other department');
+      if (!linkedVisit.doctorId) {
+        toast.error('Select a doctor for the other department');
+        return;
+      }
+      try {
+        await api.patch(`/submissions/${linkedVisit.submissionId}/visit`, { doctorId: null });
+        toast.success('Other department doctor cleared');
+        await load();
+      } catch (error) { toast.error(errorMessage(error)); }
+      return;
+    }
+    if (String(linkedDoctorId) === String(linkedVisit.doctorId || '')) {
+      toast.success('This doctor is already assigned');
       return;
     }
     try {
@@ -437,15 +457,21 @@ export default function SubmissionRecord({ id }) {
                         value={doctorId}
                         onChange={(value) => setDoctorId(value ? String(value) : '')}
                         options={doctorOptions}
+                        clearable
                       />
                       {!doctorOptions.length && (
                         <p className="text-xs font-bold text-rose-600">No doctors are available for this department yet.</p>
                       )}
                       <Button
                         onClick={reassignDoctor}
-                        disabled={!doctorId || String(doctorId) === String(submission.doctorId || '')}
+                        disabled={(!doctorId && !submission.doctorId) || String(doctorId || '') === String(submission.doctorId || '')}
                       >
-                        <UserRoundPen size={18} /> {submission.doctorId ? 'Reassign doctor' : 'Assign doctor'}
+                        <UserRoundPen size={18} />
+                        {!doctorId && submission.doctorId
+                          ? 'Clear doctor'
+                          : submission.doctorId
+                            ? 'Reassign doctor'
+                            : 'Assign doctor'}
                       </Button>
                       <SearchableSelect
                         label="Procedure"
@@ -486,12 +512,18 @@ export default function SubmissionRecord({ id }) {
                                 value={linkedDoctorId}
                                 onChange={(value) => setLinkedDoctorId(value ? String(value) : '')}
                                 options={linkedDoctorOptions}
+                                clearable
                               />
                               <Button
                                 onClick={assignLinkedDoctor}
-                                disabled={!linkedDoctorId || String(linkedDoctorId) === String(linkedVisit.doctorId || '')}
+                                disabled={(!linkedDoctorId && !linkedVisit.doctorId) || String(linkedDoctorId || '') === String(linkedVisit.doctorId || '')}
                               >
-                                <UserRoundPen size={18} /> {linkedVisit.doctorId ? 'Reassign other department doctor' : 'Assign other department doctor'}
+                                <UserRoundPen size={18} />
+                                {!linkedDoctorId && linkedVisit.doctorId
+                                  ? 'Clear other department doctor'
+                                  : linkedVisit.doctorId
+                                    ? 'Reassign other department doctor'
+                                    : 'Assign other department doctor'}
                               </Button>
                             </div>
                           ) : (
