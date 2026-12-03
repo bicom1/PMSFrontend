@@ -61,6 +61,7 @@ export default function SubmissionRecord({ id }) {
   const [rxDate, setRxDate] = useState(clinicToday);
   const [editingRx, setEditingRx] = useState(null);
   const [historyId, setHistoryId] = useState(null);
+  const [linkedDoctorId, setLinkedDoctorId] = useState('');
   const [surgeryForm, setSurgeryForm] = useState({
     anesthesiaType: '',
     diet: '',
@@ -98,6 +99,7 @@ export default function SubmissionRecord({ id }) {
       followUpSessions: surgery.followUpSessions == null ? '' : String(surgery.followUpSessions),
       anyOther: surgery.anyOther || '',
     });
+    setLinkedDoctorId(body.data.linkedVisit?.doctorId ? String(body.data.linkedVisit.doctorId) : '');
   }
 
   async function load() {
@@ -222,6 +224,19 @@ export default function SubmissionRecord({ id }) {
     () => (surgeryOptions.MRI_STATUS || []).map((item) => ({ value: String(item.value), label: item.label })),
     [surgeryOptions],
   );
+  const linkedVisit = record?.linkedVisit || null;
+  const linkedDoctorOptions = useMemo(() => {
+    if (!linkedVisit) return [];
+    const dept = String(linkedVisit.departmentCode || '').toUpperCase();
+    const filtered = (doctors || []).filter((doctor) => (
+      (doctor.departments || []).some((item) => String(item.code || '').toUpperCase() === dept)
+      || String(doctor.id) === String(linkedVisit.doctorId || linkedDoctorId || '')
+    ));
+    return (filtered.length ? filtered : doctors || []).map((doctor) => ({
+      value: String(doctor.id),
+      label: doctor.fullName || doctor.username || 'Doctor',
+    }));
+  }, [doctors, linkedVisit, linkedDoctorId]);
 
   if (!record) return <Spinner label="Opening record" />;
   const isSurgeryVisit = submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
@@ -241,9 +256,16 @@ export default function SubmissionRecord({ id }) {
     || userRole === 'ADMIN'
     || userRole === 'CLINIC_MANAGER',
   );
+  const canEditClinicalNote = Boolean(capabilities.canEditOperational || capabilities.canEditClinicalRemarks);
+  const canViewClinicalNote = Boolean(
+    capabilities.canViewOperational
+    || canEditClinicalNote
+    || userRole === 'DOCTOR'
+    || userRole === 'ADMIN',
+  );
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
-    if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? capabilities.canViewClinical;
+    if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? (userRole === 'DOCTOR' || userRole === 'ADMIN');
     return true;
   });
 
@@ -293,7 +315,26 @@ export default function SubmissionRecord({ id }) {
   async function saveRemark() {
     try {
       await api.patch(`/submissions/${id}/operational-remark`, { text: remark });
-      toast.success('Operational remark saved');
+      toast.success('Clinical remark saved');
+      await load();
+    } catch (error) { toast.error(errorMessage(error)); }
+  }
+
+  async function assignLinkedDoctor() {
+    if (!linkedVisit?.submissionId) {
+      toast.error('No visit found in the other department yet');
+      return;
+    }
+    if (!linkedDoctorId) {
+      toast.error('Select a doctor for the other department');
+      return;
+    }
+    try {
+      await api.patch(`/submissions/${linkedVisit.submissionId}/doctor`, {
+        doctorId: linkedDoctorId,
+        reason: linkedVisit.doctorId ? 'Cross-department reassignment' : 'Cross-department assignment',
+      });
+      toast.success(linkedVisit.doctorId ? 'Other department doctor reassigned' : 'Other department doctor assigned');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -429,6 +470,35 @@ export default function SubmissionRecord({ id }) {
                         <TextInput type="date" max={clinicToday()} value={formDate} onChange={(event) => setFormDate(event.target.value)} />
                       </Field>
                       <Button variant="secondary" onClick={saveVisitDetails}>Save visit details</Button>
+                      {linkedVisit && (
+                        <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4">
+                          <p className="mb-1 text-sm font-bold text-ink-900">Cross-department doctor</p>
+                          <p className="mb-3 text-sm font-bold text-slate-600">
+                            Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'} · {linkedVisit.patientCode}
+                            {' · '}
+                            Current doctor: {linkedVisit.doctorName || 'Not assigned'}
+                          </p>
+                          {linkedVisit.submissionId ? (
+                            <div className="grid gap-3">
+                              <SearchableSelect
+                                label={`${linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'} doctor`}
+                                placeholder="Select doctor"
+                                value={linkedDoctorId}
+                                onChange={(value) => setLinkedDoctorId(value ? String(value) : '')}
+                                options={linkedDoctorOptions}
+                              />
+                              <Button
+                                onClick={assignLinkedDoctor}
+                                disabled={!linkedDoctorId || String(linkedDoctorId) === String(linkedVisit.doctorId || '')}
+                              >
+                                <UserRoundPen size={18} /> {linkedVisit.doctorId ? 'Reassign other department doctor' : 'Assign other department doctor'}
+                              </Button>
+                            </div>
+                          ) : (
+                            <p className="text-sm font-bold text-slate-600">No visit exists yet in the other department.</p>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
@@ -439,22 +509,27 @@ export default function SubmissionRecord({ id }) {
                 </div>
               </div>
             </section>
+            {canViewClinicalNote && (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><StickyNote size={20} /></span>
                 <div>
-                  <h2 className="text-xl font-bold text-ink-900">Operational remarks</h2>
-                  <p className="text-base font-bold text-slate-600">Reception notes for this visit</p>
+                  <h2 className="text-xl font-bold text-ink-900">Clinical remarks</h2>
+                  <p className="text-base font-bold text-slate-600">
+                    {canEditClinicalNote
+                      ? 'Clinic staff can add notes for the assigned doctor'
+                      : 'Notes from clinic staff for this visit'}
+                  </p>
                 </div>
               </div>
               <div className="space-y-4 p-5">
-                {capabilities.canEditOperational ? (
+                {canEditClinicalNote ? (
                   <div className="space-y-3">
-                    <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} placeholder="Add a note for the desk" />
-                    <Button onClick={saveRemark} disabled={!remark.trim() || remark.trim() === (submission.operationalRemark || '')}>Save remark</Button>
+                    <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} placeholder="Add a clinical note for the doctor" />
+                    <Button onClick={saveRemark} disabled={!remark.trim() || remark.trim() === (submission.operationalRemark || '')}>Save clinical remark</Button>
                   </div>
                 ) : (
-                  <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-ink-900">{submission.operationalRemark || 'No operational remark.'}</p>
+                  <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-ink-900">{submission.operationalRemark || 'No clinical remark yet.'}</p>
                 )}
                 {(capabilities.canUpdateConsultation || capabilities.canEditClinical) && (
                   <div className="rounded-2xl border border-slate-200 p-4">
@@ -482,6 +557,7 @@ export default function SubmissionRecord({ id }) {
                 )}
               </div>
             </section>
+            )}
           </div>
 
           {canViewDepartmentDetails && isSurgeryVisit && (
@@ -622,30 +698,43 @@ export default function SubmissionRecord({ id }) {
 
       {tab === 'Patient profile' && (
         <section className="card grid gap-3 p-5 text-sm md:grid-cols-2">
-          {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', submission.weightKg ? `${submission.weightKg} kg` : ''], ['Height', formatHeight(submission.heightCm)], ['Referred by', submission.referredByOther || submission.referredByLabel]].map(([label, value]) => (
+          {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', submission.weightKg ? `${submission.weightKg} kg` : ''], ['Height', formatHeight(submission.heightCm)], ['Referred by', submission.referredByOther || submission.referredByLabel], ['Doctor', submission.doctorName], ['Procedure', submission.procedure], ['Form date', submission.formDate]].map(([label, value]) => (
             <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
           ))}
+          {linkedVisit && (
+            <div className="md:col-span-2 rounded-xl bg-teal-50 px-4 py-3 text-teal-950">
+              <p className="font-bold">Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'} · {linkedVisit.patientCode}</p>
+              <p className="mt-1 text-sm font-bold">Doctor: {linkedVisit.doctorName || 'Not assigned'} · {linkedVisit.procedure || 'No procedure'} · {linkedVisit.formDate || '—'}</p>
+            </div>
+          )}
           {(record.surgeryDetails || isSurgeryVisit) && (
             <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
-              <p className="md:col-span-2 text-sm text-amber-800">Surgery department details. Cost is not a payment.</p>
+              <p className="md:col-span-2 text-sm font-bold text-ink-900">Surgery department details</p>
+              <p className="md:col-span-2 text-sm text-amber-800">Cost is not a payment.</p>
               {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
-                <div key={label}><p className="text-slate-400">{label}</p><p>{value || '—'}</p></div>
+                <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
               ))}
               {record.surgeryDetails?.fields?.map((field) => (
-                <div key={field.key}><p className="text-slate-400">{field.label}</p><p>{field.value || '—'}</p></div>
+                <div key={field.key}><p className="text-slate-400">{field.label}</p><p className="font-bold text-slate-800">{field.value || '—'}</p></div>
               ))}
             </div>
           )}
-          {record.skinDetails && (
+          {(record.skinDetails || isSkinVisit) && (
             <div className="md:col-span-2 rounded-xl bg-amber-50 p-4 text-amber-900">
-              Skin form details
+              <p className="font-bold text-ink-900">Skin department details</p>
               <div className="mt-3 grid gap-2 md:grid-cols-2">
-                {(record.skinDetails.fields || []).length
+                {(record.skinDetails?.fields || []).length
                   ? record.skinDetails.fields.map((field) => (
-                    <div key={field.key}><p className="text-slate-500">{field.label}</p><p>{field.value || '—'}</p></div>
+                    <div key={field.key}><p className="text-slate-500">{field.label}</p><p className="font-bold text-slate-800">{field.value || '—'}</p></div>
                   ))
-                  : <p className="text-sm">No additional skin fields have been configured.</p>}
+                  : <p className="text-sm font-bold text-slate-600">No additional skin fields have been configured for this visit.</p>}
               </div>
+            </div>
+          )}
+          {canViewClinicalNote && (
+            <div className="md:col-span-2 rounded-xl bg-slate-50 px-4 py-3">
+              <p className="text-slate-400">Clinical remark</p>
+              <p className="font-bold text-slate-800">{submission.operationalRemark || '—'}</p>
             </div>
           )}
           <div className="md:col-span-2 text-xs text-slate-500">Policy acknowledged {formatWhen(submission.policyAcknowledgement?.acknowledgedAt)}.</div>
@@ -691,7 +780,7 @@ export default function SubmissionRecord({ id }) {
                       </div>
                       {open && (
                         <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
-                          {[['Weight', item.weightKg ? `${item.weightKg} kg` : ''], ['Height', formatHeight(item.heightCm)], ['Age at visit', item.ageAtSubmission], ['Referred by', item.referredByOther || item.referredByLabel], ['Booked', formatWhen(item.bookedAt)], ['Operational remark', item.operationalRemark]].map(([label, value]) => (
+                          {[['Weight', item.weightKg ? `${item.weightKg} kg` : ''], ['Height', formatHeight(item.heightCm)], ['Age at visit', item.ageAtSubmission], ['Referred by', item.referredByOther || item.referredByLabel], ['Booked', formatWhen(item.bookedAt)], ['Clinical remark', item.operationalRemark]].map(([label, value]) => (
                             <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
                               <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
                               <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
