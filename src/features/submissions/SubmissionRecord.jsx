@@ -114,11 +114,11 @@ export default function SubmissionRecord({ id }) {
   }
 
   async function load() {
-    const body = await queryClient.fetchQuery({
-      queryKey: ['submission', id, detailPath],
-      queryFn: () => api.get(detailPath),
-      staleTime: 0,
-    });
+    // Always hit the network so saved department details appear without a full page reload.
+    await queryClient.cancelQueries({ queryKey: ['submission', id] });
+    queryClient.removeQueries({ queryKey: ['submission', id] });
+    const body = await api.get(detailPath);
+    queryClient.setQueryData(['submission', id, detailPath], body);
     applyRecord(body);
     queryClient.invalidateQueries({ queryKey: ['submissions'] });
     queryClient.invalidateQueries({ queryKey: ['patients'] });
@@ -130,17 +130,39 @@ export default function SubmissionRecord({ id }) {
     let active = true;
     // Always hit the API so staff review (shared unread) is marked when either admin or manager opens.
     // Doctors load via /doctor/patients so assigned doctors always receive department form details.
-    queryClient.fetchQuery({
-      queryKey: ['submission', id, detailPath],
-      queryFn: () => api.get(detailPath),
-      staleTime: 0,
-    }).then((body) => {
-      if (!active) return;
-      applyRecord(body);
-      queryClient.invalidateQueries({ queryKey: ['alerts'] });
-      queryClient.invalidateQueries({ queryKey: ['submissions'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    }).catch((error) => { if (active) toast.error(errorMessage(error)); });
+    async function refresh(silent = false) {
+      try {
+        const body = await api.get(detailPath);
+        if (!active) return;
+        queryClient.setQueryData(['submission', id, detailPath], body);
+        if (silent) {
+          // Update displayed details without wiping fields the manager is still editing.
+          setRecord((current) => {
+            if (!current) return body.data;
+            return {
+              ...current,
+              submission: body.data.submission,
+              surgeryDetails: body.data.surgeryDetails,
+              skinDetails: body.data.skinDetails,
+              linkedVisit: body.data.linkedVisit,
+              history: body.data.history,
+              departmentFields: body.data.departmentFields,
+              capabilities: body.data.capabilities,
+            };
+          });
+          return;
+        }
+        applyRecord(body);
+        queryClient.invalidateQueries({ queryKey: ['alerts'] });
+        queryClient.invalidateQueries({ queryKey: ['submissions'] });
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      } catch (error) {
+        if (active && !silent) toast.error(errorMessage(error));
+      }
+    }
+    refresh(false);
+    // Keep Skin/Surgery department details in sync without a manual page reload.
+    const timer = setInterval(() => { refresh(true); }, 5_000);
     (async () => {
       try {
         const all = await queryClient.fetchQuery({
@@ -176,11 +198,14 @@ export default function SubmissionRecord({ id }) {
         queryFn: () => api.get('/master-data', { type, active: 'true' }),
         staleTime: 5 * 60_000,
       }).then((body) => [type, Array.isArray(body.data) ? body.data : []])
-    ))).then((entries) => {
+    )    )).then((entries) => {
       if (!active) return;
       setSurgeryOptions(Object.fromEntries(entries));
     }).catch(() => {});
-    return () => { active = false; };
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, [id, detailPath, queryClient, toast]);
 
   const submission = record?.submission;
@@ -379,7 +404,7 @@ export default function SubmissionRecord({ id }) {
 
   async function saveSurgeryDetails() {
     try {
-      await api.patch(`/submissions/${id}/surgery-details`, {
+      const body = await api.patch(`/submissions/${id}/surgery-details`, {
         anesthesiaType: surgeryForm.anesthesiaType || '',
         diet: surgeryForm.diet || '',
         bloodTestStatus: surgeryForm.bloodTestStatus || '',
@@ -389,6 +414,18 @@ export default function SubmissionRecord({ id }) {
         followUpSessions: surgeryForm.followUpSessions === '' ? null : Number(surgeryForm.followUpSessions),
         anyOther: surgeryForm.anyOther || '',
       });
+      const surgery = body.data || {};
+      setSurgeryForm({
+        anesthesiaType: surgery.anesthesiaType || '',
+        diet: surgery.diet || '',
+        bloodTestStatus: surgery.bloodTestStatus || '',
+        locationOfSurgery: surgery.locationOfSurgery || '',
+        mri: surgery.mri || '',
+        surgeryCost: surgery.surgeryCost == null ? '' : String(surgery.surgeryCost),
+        followUpSessions: surgery.followUpSessions == null ? '' : String(surgery.followUpSessions),
+        anyOther: surgery.anyOther || '',
+      });
+      setRecord((current) => (current ? { ...current, surgeryDetails: surgery } : current));
       toast.success('Surgery department details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
@@ -396,9 +433,24 @@ export default function SubmissionRecord({ id }) {
 
   async function saveSkinDetails() {
     try {
-      await api.patch(`/submissions/${id}/skin-details`, {
+      const body = await api.patch(`/submissions/${id}/skin-details`, {
         fields: skinForm.map((field) => ({ key: field.key, value: field.value || '' })),
       });
+      const fields = body.data?.fields || skinForm.map((field) => ({
+        key: field.key,
+        label: field.label,
+        value: field.value || '',
+      }));
+      setSkinForm(fields.map((field) => ({
+        key: field.key,
+        label: field.label,
+        value: field.value || '',
+        placeholder: '',
+      })));
+      setRecord((current) => (current ? {
+        ...current,
+        skinDetails: { ...(current.skinDetails || {}), fields },
+      } : current));
       toast.success('Skin department details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
