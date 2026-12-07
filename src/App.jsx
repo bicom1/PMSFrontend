@@ -4,16 +4,15 @@ import { useDispatch, useSelector } from 'react-redux';
 import { bootstrapAuth } from './store/authSlice.js';
 import { homeFor } from './store/store.js';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
-import { SoftFallback } from './components/common/PageSkeleton.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import ManagerLayout from './layouts/ManagerLayout.jsx';
 import DoctorLayout from './layouts/DoctorLayout.jsx';
 import ReceptionLayout from './layouts/ReceptionLayout.jsx';
 import Login from './pages/auth/Login.jsx';
+import DashboardScreen from './features/dashboard/DashboardScreen.jsx';
+import NewPatient from './pages/manager/NewPatient.jsx';
+import IntakeForm from './features/intake/IntakeForm.jsx';
 
-const DashboardScreen = lazy(() => import('./features/dashboard/DashboardScreen.jsx'));
-const NewPatient = lazy(() => import('./pages/manager/NewPatient.jsx'));
-const IntakeForm = lazy(() => import('./features/intake/IntakeForm.jsx'));
 const SubmissionBrowser = lazy(() => import('./features/submissions/SubmissionBrowser.jsx'));
 const SubmissionRecord = lazy(() => import('./features/submissions/SubmissionRecord.jsx'));
 const PatientBrowser = lazy(() => import('./features/patients/PatientBrowser.jsx'));
@@ -48,7 +47,7 @@ export default function App() {
   useEffect(() => { dispatch(bootstrapAuth()); }, [dispatch]);
 
   return (
-    <Suspense fallback={<SoftFallback />}>
+    <Suspense fallback={null}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Navigate to="/login" replace />} />

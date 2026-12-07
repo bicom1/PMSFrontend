@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
-import { Button, PageHeader, Spinner, TextInput } from '../../components/common/ui.jsx';
+import { Button, PageHeader, TextInput } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { Pagination } from '../../components/common/ui.jsx';
 import { http } from '../../services/api.js';
@@ -164,7 +164,6 @@ export default function ReportScreen({ allowClinical = false }) {
           <h2 className="text-xl font-bold text-ink-900">Matching appointments</h2>
           <p className="text-sm font-bold text-slate-600">{report?.meta?.total || 0} appointments match the current filters</p>
         </div>
-        {reportQuery.isPending && !reportQuery.data && <div className="space-y-3 py-4">{[1,2,3].map((row) => <div key={row} className="h-10 animate-pulse rounded-xl bg-slate-100" />)}</div>}
         <DataTable
           rows={report?.items || []}
           rowKey={(row) => row.id}

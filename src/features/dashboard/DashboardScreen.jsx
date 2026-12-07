@@ -3,11 +3,25 @@ import { keepPreviousData } from '@tanstack/react-query';
 import { CalendarCheck, CalendarX, ClipboardList, Clock, QrCode, Stethoscope, UserCheck, UserPlus, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, RecordState, StatCard, statusTone } from '../../components/common/ui.jsx';
-import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { useApiQuery, useQueryError } from '../../services/query.js';
-import { errorMessage } from '../../utils/format.js';
 import { departmentLabel } from '../../utils/departments.js';
+
+const EMPTY_DASHBOARD = {
+  todayRegistrations: 0,
+  totalSubmissions: 0,
+  totalPatients: 0,
+  booked: 0,
+  notBooked: 0,
+  myPatients: 0,
+  unreadNotifications: 0,
+  pendingConsultations: 0,
+  totalBooked: 0,
+  activeUsers: 0,
+  doctors: 0,
+  recent: [],
+  departmentStats: [],
+};
 
 export default function DashboardScreen({ role }) {
   const navigate = useNavigate();
@@ -26,22 +40,13 @@ export default function DashboardScreen({ role }) {
         ? '/reception/dashboard'
         : '/manager/dashboard';
   const dashboard = useApiQuery(['dashboard', role], path, undefined, {
-    staleTime: 0,
+    staleTime: 15_000,
     placeholderData: keepPreviousData,
-    refetchInterval: role === 'DOCTOR' ? 5_000 : 15_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: role === 'DOCTOR' ? 5_000 : 30_000,
+    refetchOnWindowFocus: false,
   });
   useQueryError(dashboard.error);
-  const data = dashboard.data?.data;
-  if (dashboard.isPending && !data) return <PageSkeleton />;
-  if (!data) {
-    return (
-      <div className="card p-6">
-        <p className="text-lg font-bold text-ink-900">Dashboard unavailable</p>
-        <p className="mt-2 text-base font-bold text-slate-600">{errorMessage(dashboard.error) || 'Could not load dashboard data.'}</p>
-      </div>
-    );
-  }
+  const data = dashboard.data?.data || EMPTY_DASHBOARD;
 
   if (role === 'RECEPTIONIST') {
     return (

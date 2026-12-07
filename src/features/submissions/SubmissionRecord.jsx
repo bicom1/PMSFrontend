@@ -5,7 +5,6 @@ import { useSelector } from 'react-redux';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
 import { Badge, Button, Field, PageHeader, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
-import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import DocumentPanel from '../documents/DocumentPanel.jsx';
 import VoiceDocumentation from '../voice/VoiceDocumentation.jsx';
@@ -129,6 +128,9 @@ export default function SubmissionRecord({ id }) {
 
   useEffect(() => {
     let active = true;
+    // Paint instantly from cache, then refresh in the background.
+    const cached = queryClient.getQueryData(['submission', id, detailPath]);
+    if (cached?.data) applyRecord(cached);
     // Always hit the API so staff review (shared unread) is marked when either admin or manager opens.
     // Doctors load via /doctor/patients so assigned doctors always receive department form details.
     async function refresh(silent = false) {
@@ -161,7 +163,7 @@ export default function SubmissionRecord({ id }) {
         if (active && !silent) toast.error(errorMessage(error));
       }
     }
-    refresh(false);
+    refresh(Boolean(cached?.data));
     // Keep Skin/Dental department details in sync without a manual page reload.
     const timer = setInterval(() => { refresh(true); }, 5_000);
     (async () => {
@@ -275,7 +277,7 @@ export default function SubmissionRecord({ id }) {
     }));
   }, [doctors, linkedVisit, linkedDoctorId]);
 
-  if (!record) return <PageSkeleton />;
+  if (!record) return null;
   const isSurgeryVisit = submission.department === 'DENTAL' || submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
   const isSkinVisit = submission.department === 'SKIN' || Boolean(record.skinDetails);
   // Managers/admins can add or update surgery department fields on overview (same staff gate as visit details).

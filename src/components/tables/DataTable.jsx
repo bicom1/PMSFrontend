@@ -1,4 +1,4 @@
-import { EmptyState, SkeletonRows } from '../common/ui.jsx';
+import { EmptyState } from '../common/ui.jsx';
 
 function cellValue(column, row) {
   if (column.render) return column.render(row);
@@ -6,9 +6,10 @@ function cellValue(column, row) {
   return value == null || value === '' ? '—' : value;
 }
 
-export default function DataTable({ columns, rows, rowKey, loading, emptyTitle, emptyText, onRow }) {
-  if (loading) return <SkeletonRows />;
-  if (!rows?.length) return <EmptyState title={emptyTitle || 'Nothing here yet'} text={emptyText || 'Records will appear after the clinic starts using this workflow.'} />;
+export default function DataTable({ columns, rows, rowKey, loading: _loading, emptyTitle, emptyText, onRow }) {
+  if (!rows?.length) {
+    return <EmptyState title={emptyTitle || 'Nothing here yet'} text={emptyText || 'Records will appear after the clinic starts using this workflow.'} />;
+  }
 
   const details = columns.filter((column) => column.header);
   const actions = columns.filter((column) => !column.header);

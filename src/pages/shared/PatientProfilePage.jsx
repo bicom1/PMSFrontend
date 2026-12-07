@@ -5,7 +5,6 @@ import { Download } from 'lucide-react';
 import { api, openProtectedFile } from '../../services/api.js';
 import { errorMessage } from '../../utils/format.js';
 import { Badge, Button, PageHeader, statusTone, useToast } from '../../components/common/ui.jsx';
-import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import DocumentPanel from '../../features/documents/DocumentPanel.jsx';
 
 export default function PatientProfilePage({ submissionBase }) {
@@ -51,7 +50,7 @@ export default function PatientProfilePage({ submissionBase }) {
       : [{ id: data.patient.id, patientCode: data.patient.patientCode, departmentCode: data.patient.departmentCode }];
   }, [data]);
 
-  if (!data) return <PageSkeleton />;
+  if (!data) return null;
   const patient = data.patient;
   const label = (code) => (code === 'SKIN' ? 'Skin' : code === 'DENTAL' || code === 'SURGERY' ? 'Dental' : code);
   const canUpload = role === 'ADMIN' || role === 'CLINIC_MANAGER';

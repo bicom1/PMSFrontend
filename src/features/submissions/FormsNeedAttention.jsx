@@ -2,7 +2,6 @@ import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { formatWhen } from '../../utils/format.js';
 import { Badge, PageHeader, RecordState } from '../../components/common/ui.jsx';
-import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { useApiQuery, useQueryError } from '../../services/query.js';
 
@@ -12,16 +11,13 @@ export default function FormsNeedAttention() {
   const basePath = role === 'ADMIN' ? '/admin/submissions' : '/manager/submissions';
   const inbox = useApiQuery(['alerts', role, 'attention'], '/inbox', undefined, {
     enabled: Boolean(role),
-    staleTime: 0,
-    placeholderData: (previous) => previous,
-    refetchInterval: 5_000,
-    refetchOnWindowFocus: true,
+    staleTime: 5_000,
+    refetchInterval: 10_000,
+    refetchOnWindowFocus: false,
   });
   useQueryError(inbox.error);
   const items = inbox.data?.data?.items || [];
   const unread = inbox.data?.data?.unread || 0;
-
-  if (inbox.isPending && !inbox.data) return <PageSkeleton />;
 
   return (
     <div>

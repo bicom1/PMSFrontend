@@ -6,7 +6,6 @@ import { api } from '../../services/api.js';
 import { errorMessage } from '../../utils/format.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
-import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 
 const SECTION_META = {
   identification: { title: 'Identification', text: 'Patient identity fields used when registering a visit.' },
@@ -249,8 +248,6 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
       </Field>
     );
   }
-
-  if (loading) return <PageSkeleton />;
 
   const sections = ['identification', 'personal', 'visit', ...(departmentCode === 'DENTAL' || activeFields.some((item) => item.section === 'details') ? ['details'] : [])];
 

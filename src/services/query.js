@@ -7,15 +7,17 @@ import { useToast } from '../components/common/ui.jsx';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 20_000,
-      gcTime: 5 * 60_000,
+      staleTime: 5 * 60_000,
+      gcTime: 30 * 60_000,
       refetchOnWindowFocus: false,
-      retry: 1,
+      refetchOnReconnect: false,
+      retry: 0,
+      placeholderData: keepPreviousData,
     },
   },
 });
 
-export function useDebouncedValue(value, delay = 300) {
+export function useDebouncedValue(value, delay = 200) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(value), delay);
@@ -35,10 +37,19 @@ export function useApiQuery(queryKey, url, params, options = {}) {
   return useQuery({
     queryKey,
     queryFn: ({ signal }) => api.get(url, params, { signal }),
+    placeholderData: keepPreviousData,
     ...options,
   });
 }
 
 export function usePagedQuery(queryKey, url, params, options = {}) {
   return useApiQuery(queryKey, url, params, { placeholderData: keepPreviousData, ...options });
+}
+
+export function prefetchApi(queryKey, url, params) {
+  return queryClient.prefetchQuery({
+    queryKey,
+    queryFn: ({ signal }) => api.get(url, params, { signal }),
+    staleTime: 5 * 60_000,
+  });
 }

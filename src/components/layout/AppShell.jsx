@@ -6,6 +6,36 @@ import ClinicLogo from '../common/ClinicLogo.jsx';
 import { useDispatch, useSelector } from 'react-redux';
 import { api } from '../../services/api.js';
 import { clearSession } from '../../store/authSlice.js';
+import { prefetchApi } from '../../services/query.js';
+
+function prefetchDestination(to, role) {
+  if (!to) return;
+  if (to === '/admin' || to === '/manager' || to === '/doctor' || to === '/reception') {
+    const path = role === 'ADMIN' ? '/admin/dashboard'
+      : role === 'DOCTOR' ? '/doctor/dashboard'
+        : role === 'RECEPTIONIST' ? '/reception/dashboard'
+          : '/manager/dashboard';
+    prefetchApi(['dashboard', role || 'CLINIC_MANAGER'], path);
+  }
+  if (to.includes('/attention')) prefetchApi(['alerts', role, 'attention'], '/inbox');
+  if (to.includes('/submissions') || to.includes('/consultations')) {
+    const endpoint = to.includes('/doctor') ? '/doctor/patients' : '/submissions';
+    prefetchApi(['submissions', endpoint, ''], endpoint, { page: 1, limit: 20 });
+  }
+  if (to.includes('/patients') && !to.includes('/new')) {
+    prefetchApi(['patients', ''], '/patients', { page: 1, limit: 20 });
+  }
+  if (to.includes('/patients/new')) {
+    import('../../pages/manager/NewPatient.jsx');
+    import('../../features/intake/IntakeForm.jsx');
+  }
+  if (to.includes('/qr')) import('../../features/qr/QrIntakeScreen.jsx');
+  if (to.includes('/form-management')) {
+    import('../../features/forms/FormManagementHome.jsx');
+    import('../../features/forms/FormManagementScreen.jsx');
+  }
+  if (to.includes('/reports')) import('../../features/reports/ReportScreen.jsx');
+}
 
 export default function AppShell({ items, children }) {
   const [open, setOpen] = useState(false);
@@ -13,7 +43,7 @@ export default function AppShell({ items, children }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const onDashboard = pathname === '/admin' || pathname === '/manager' || pathname === '/doctor';
+  const onDashboard = pathname === '/admin' || pathname === '/manager' || pathname === '/doctor' || pathname === '/reception';
 
   async function logout() {
     try { await api.post('/auth/logout'); } catch { /* cookie may already be gone */ }
@@ -27,7 +57,15 @@ export default function AppShell({ items, children }) {
     <nav className="flex h-full flex-col bg-ink-900 text-slate-200">
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-4">
         {links.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end} onClick={() => setOpen(false)} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-base font-bold transition duration-200 ${isActive ? 'bg-white/10 text-white' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}>
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            onMouseEnter={() => prefetchDestination(item.to, user?.role)}
+            onFocus={() => prefetchDestination(item.to, user?.role)}
+            onClick={() => setOpen(false)}
+            className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-base font-bold transition duration-200 ${isActive ? 'bg-white/10 text-white' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}
+          >
             <item.icon size={20} className="shrink-0" /> <span className="truncate">{item.label}</span>
           </NavLink>
         ))}

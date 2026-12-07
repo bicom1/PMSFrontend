@@ -5,7 +5,7 @@ import { api, openProtectedFile } from '../../services/api.js';
 import { usePagedQuery, useQueryError, useDebouncedValue } from '../../services/query.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { errorMessage, formatWhen } from '../../utils/format.js';
-import { Badge, Button, PageHeader, RecordState, Spinner, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
+import { Badge, Button, PageHeader, RecordState, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
 import { Pagination } from '../../components/common/ui.jsx';
 
 function departmentLabel(code) {
@@ -113,7 +113,6 @@ export default function PatientBrowser({ basePath }) {
       </div>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="card p-4">
-          {list.isPending && !list.data && <div className="py-4"><div className="h-12 animate-pulse rounded-xl bg-slate-100" /></div>}
           <div className="space-y-3 md:hidden">
             {rows.map((row) => (
               <button key={row.id} type="button" className={`w-full rounded-2xl border border-slate-200 p-4 text-left ${row.unread ? 'bg-rose-50/80' : 'bg-slate-50'}`} onClick={() => openPatient(row)}>
@@ -196,7 +195,6 @@ export default function PatientBrowser({ basePath }) {
               </div>
               <button type="button" className="rounded-lg px-3 py-2 text-base font-bold text-slate-600 hover:bg-slate-100" onClick={() => setSelected(null)}>Close</button>
             </div>
-            {loadingDetail && <div className="mt-6 space-y-3">{[1,2,3].map((row) => <div key={row} className="h-10 animate-pulse rounded-xl bg-slate-100" />)}</div>}
             {detail && (
               <div className="mt-6 space-y-5">
                 {(detail.appointments || []).length > 1 && (

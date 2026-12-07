@@ -31,7 +31,7 @@ function QrCard({ code, title, prefix, icon: Icon }) {
         <h2 className="mt-1 text-2xl font-bold text-ink-900">{title}</h2>
         <p className="mt-2 text-sm font-bold text-slate-600">Patients scan this code to open the live {title.toLowerCase()} form.</p>
       </div>
-      {dataUrl ? <img src={dataUrl} alt={`${title} QR code`} className="h-56 w-56 rounded-xl border border-slate-200 bg-white p-2" /> : <div className="h-56 w-56 animate-pulse rounded-xl bg-slate-100" />}
+      {dataUrl ? <img src={dataUrl} alt={`${title} QR code`} className="h-56 w-56 rounded-xl border border-slate-200 bg-white p-2" /> : <div className="h-56 w-56 rounded-xl border border-slate-200 bg-white" />}
       <a href={url} className="break-all text-sm font-bold text-brand-700 underline" target="_blank" rel="noreferrer">{url}</a>
       <Link to={url} className="text-sm font-bold text-slate-600">Open form</Link>
     </div>

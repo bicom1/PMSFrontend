@@ -9,7 +9,6 @@ import { api } from '../../services/api.js';
 import { calculateAge, clinicToday, errorMessage, heightOptions } from '../../utils/format.js';
 import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } from '../../utils/identity.js';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
-import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import { departmentLabel, isDentalDepartment, normalizeDepartmentCode } from '../../utils/departments.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 
@@ -610,15 +609,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     );
   }
 
-  if (loading) {
-    return (
-      <div className="space-y-5">
-        <PageHeader title={`${departmentLabel(departmentCode)} department form`} text="Preparing the live form fields…" />
-        <PageSkeleton rows={3} />
-      </div>
-    );
-  }
-
   const sections = ['identification', 'personal', 'visit', 'details'].filter((section) => activeFields.some((field) => field.section === section));
 
   return (
@@ -676,7 +666,9 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       </section>
 
       <div className="flex sm:justify-end">
-        <Button type="submit" className="w-full sm:w-auto" disabled={submitting}><Send size={18} />{submitting ? 'Saving…' : 'Submit form'}</Button>
+        <Button type="submit" className="w-full sm:w-auto" disabled={submitting || loading || !activeFields.length}>
+          <Send size={18} />{submitting ? 'Saving…' : 'Submit form'}
+        </Button>
       </div>
 
       <Modal open={conflictOpen} title="Verify this identity" onClose={() => setConflictOpen(false)}>
