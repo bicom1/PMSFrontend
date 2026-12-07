@@ -1,6 +1,6 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar } from 'recharts';
 import { keepPreviousData } from '@tanstack/react-query';
-import { CalendarCheck, CalendarX, ClipboardList, Clock, QrCode, Stethoscope, UserCheck, UserPlus, Users } from 'lucide-react';
+import { CalendarCheck, CalendarX, ClipboardList, Clock, Stethoscope, UserCheck, UserPlus, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, RecordState, StatCard, statusTone } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
@@ -51,21 +51,14 @@ export default function DashboardScreen({ role }) {
   if (role === 'RECEPTIONIST') {
     return (
       <div className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2">
           <StatCard label="Today's registrations" value={data.todayRegistrations} icon={UserPlus} />
           <StatCard label="Total submissions" value={data.totalSubmissions} icon={ClipboardList} />
-          <StatCard label="QR intake" value="Skin + Dental" hint="Patients can scan and register live" icon={QrCode} />
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Link to="/reception/patients/new" className="card p-5 transition hover:border-brand-600 hover:bg-teal-50/40">
-            <h2 className="text-xl font-bold text-ink-900">New patient form</h2>
-            <p className="mt-2 text-base font-bold text-slate-600">Register Skin or Dental visits.</p>
-          </Link>
-          <Link to="/reception/qr" className="card p-5 transition hover:border-brand-600 hover:bg-teal-50/40">
-            <h2 className="text-xl font-bold text-ink-900">QR intake</h2>
-            <p className="mt-2 text-base font-bold text-slate-600">Show or scan QR codes for patient self-registration.</p>
-          </Link>
-        </div>
+        <Link to="/reception/patients/new" className="card block p-5 transition hover:border-brand-600 hover:bg-teal-50/40">
+          <h2 className="text-xl font-bold text-ink-900">New patient form</h2>
+          <p className="mt-2 text-base font-bold text-slate-600">Register Skin or Dental visits.</p>
+        </Link>
         <div className="card p-4">
           <h2 className="mb-3 font-bold">Recent registrations</h2>
           <DataTable

@@ -50,6 +50,5 @@ export const adminNav = [
 export const receptionistNav = [
   { to: '/reception', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/reception/patients/new', label: 'New Patient Form', icon: UserPlus },
-  { to: '/reception/qr', label: 'QR Intake', icon: QrCode },
   { label: 'Logout', icon: LogOut, action: 'logout' },
 ];

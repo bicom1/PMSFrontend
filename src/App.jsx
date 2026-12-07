@@ -60,7 +60,6 @@ export default function App() {
           <Route path="patients/new/skin" element={<IntakeForm departmentCode="SKIN" />} />
           <Route path="patients/new/dental" element={<IntakeForm departmentCode="DENTAL" />} />
           <Route path="patients/new/surgery" element={<Navigate to="/reception/patients/new/dental" replace />} />
-          <Route path="qr" element={<QrIntakeScreen />} />
         </Route>
 
         <Route path="/manager" element={<ProtectedRoute roles={['CLINIC_MANAGER', 'ADMIN']}><ManagerLayout /></ProtectedRoute>}>
