@@ -107,7 +107,7 @@ export default function App() {
           <Route path="submissions/:id" element={<RecordPage />} />
           <Route path="doctors" element={<UserAdmin key="doctors" role="DOCTOR" title="Doctors" />} />
           <Route path="managers" element={<UserAdmin key="managers" role="CLINIC_MANAGER" title="Clinic managers" />} />
-          <Route path="receptionists" element={<UserAdmin key="receptionists" role="RECEPTIONIST" title="Receptionists" />} />
+          <Route path="receptionists" element={<UserAdmin key="receptionists" role="RECEPTIONIST" title="Add receptionist" />} />
           <Route path="users" element={<UserAdmin title="Users and roles" />} />
           <Route path="departments" element={<DepartmentAdmin />} />
           <Route path="procedures" element={<ProcedureAdmin />} />

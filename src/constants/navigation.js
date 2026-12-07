@@ -34,7 +34,7 @@ export const adminNav = [
   { to: '/admin/submissions', label: 'All Submissions', icon: ClipboardList },
   { to: '/admin/doctors', label: 'Doctors', icon: Stethoscope },
   { to: '/admin/managers', label: 'Clinic Managers', icon: UserRound },
-  { to: '/admin/receptionists', label: 'Receptionists', icon: Users },
+  { to: '/admin/receptionists', label: 'Add receptionist', icon: UserPlus },
   { to: '/admin/users', label: 'Users & Roles', icon: Shield },
   { to: '/admin/departments', label: 'Departments', icon: Building2 },
   { to: '/admin/procedures', label: 'Procedures', icon: ListTree },

@@ -45,7 +45,12 @@ export function formatWhen(value) {
 }
 
 export function roleLabel(role) {
-  return { ADMIN: 'Administrator', CLINIC_MANAGER: 'Clinic Manager', DOCTOR: 'Doctor' }[role] || role;
+  return {
+    ADMIN: 'Administrator',
+    CLINIC_MANAGER: 'Clinic Manager',
+    DOCTOR: 'Doctor',
+    RECEPTIONIST: 'Receptionist',
+  }[role] || role;
 }
 
 export function errorMessage(error) {

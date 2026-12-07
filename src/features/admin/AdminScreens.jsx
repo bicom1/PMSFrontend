@@ -34,8 +34,10 @@ export function UserAdmin({ role, title }) {
   const [form, setForm] = useState({ username: '', password: '', fullName: '', email: '', phone: '', role: role || 'ADMIN', departments: [] });
   const [fieldErrors, setFieldErrors] = useState({});
   const accountRole = role || form.role;
-  const usesContactForm = accountRole === 'ADMIN' || accountRole === 'DOCTOR' || accountRole === 'CLINIC_MANAGER';
+  const isReceptionist = accountRole === 'RECEPTIONIST';
+  const usesContactForm = accountRole === 'ADMIN' || accountRole === 'DOCTOR' || accountRole === 'CLINIC_MANAGER' || isReceptionist;
   const isDoctor = accountRole === 'DOCTOR';
+  const requirePhone = usesContactForm && !isReceptionist;
 
   function refreshDoctorLists() {
     queryClient.invalidateQueries({ queryKey: ['directory-doctors'] });
@@ -48,8 +50,8 @@ export function UserAdmin({ role, title }) {
     if (form.fullName.trim().length < 2) nextErrors.fullName = 'Name must be at least 2 characters';
     if (usesContactForm) {
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = 'Enter a valid email';
-      if (!/^[0-9+\-\s()]{7,20}$/.test(form.phone.trim())) nextErrors.phone = 'Enter a valid contact number';
-      if (isDoctor && !form.departments.length) nextErrors.departments = 'Select Skin, Surgery, or both';
+      if (requirePhone && !/^[0-9+\-\s()]{7,20}$/.test(form.phone.trim())) nextErrors.phone = 'Enter a valid contact number';
+      if (isDoctor && !form.departments.length) nextErrors.departments = 'Select Skin, Dental, or both';
     } else if (!/^[a-zA-Z0-9._]{3,30}$/.test(form.username.trim())) {
       nextErrors.username = 'Username must be 3-30 letters, numbers, dots, or underscores';
     }
@@ -65,10 +67,10 @@ export function UserAdmin({ role, title }) {
         role: accountRole,
         departments: isDoctor ? form.departments : [],
         ...(usesContactForm
-          ? { email: form.email.trim(), phone: form.phone.trim() }
+          ? { email: form.email.trim(), ...(requirePhone ? { phone: form.phone.trim() } : {}) }
           : { username: form.username.trim() }),
       });
-      toast.success('Account created');
+      toast.success(isReceptionist ? 'Receptionist created' : 'Account created');
       setForm({ username: '', password: '', fullName: '', email: '', phone: '', role: role || 'ADMIN', departments: [] });
       setFieldErrors({});
       setOpen(false);
@@ -94,29 +96,46 @@ export function UserAdmin({ role, title }) {
   }
 
   const intro = role === 'DOCTOR'
-    ? 'Doctors sign in with email and password. Assign Skin, Surgery, or both.'
+    ? 'Doctors sign in with email and password. Assign Skin, Dental, or both.'
     : role === 'CLINIC_MANAGER'
       ? 'Clinic managers sign in with email and password. They are separate from doctors.'
-      : 'Only an administrator can create another administrator, a clinic manager, or a doctor.';
-  const addLabel = role === 'DOCTOR' ? 'Add doctor' : role === 'CLINIC_MANAGER' ? 'Add clinic manager' : 'New account';
+      : role === 'RECEPTIONIST'
+        ? 'Receptionists sign in with email and password. They only get dashboard, new patient form, and logout.'
+        : 'Only an administrator can create another administrator, a clinic manager, a doctor, or a receptionist.';
+  const addLabel = role === 'DOCTOR'
+    ? 'Add doctor'
+    : role === 'CLINIC_MANAGER'
+      ? 'Add clinic manager'
+      : role === 'RECEPTIONIST'
+        ? 'Add receptionist'
+        : 'New account';
+  const modalTitle = isDoctor
+    ? 'Add doctor'
+    : accountRole === 'CLINIC_MANAGER'
+      ? 'Add clinic manager'
+      : isReceptionist
+        ? 'Add receptionist'
+        : 'Add administrator';
 
   return (
     <div>
-      <PageHeader title={title} text={intro} actions={<Button onClick={() => setOpen(true)}><UserPlus size={18} /> {addLabel}</Button>} />
+      <PageHeader title={isReceptionist ? 'Add receptionist' : title} text={intro} actions={<Button onClick={() => setOpen(true)}><UserPlus size={18} /> {addLabel}</Button>} />
       <div className="card p-4">
         <DataTable
           rows={data?.items || []}
           rowKey={(row) => row.id}
           columns={[
             { key: 'fullName', header: 'Name' },
-            ...(usesContactForm || !role
-              ? [
-                { key: 'email', header: 'Email', render: (row) => row.email || '—' },
-                { key: 'phone', header: 'Contact number', render: (row) => row.phone || '—' },
-              ]
-              : [{ key: 'username', header: 'Username' }]),
-            { key: 'role', header: 'Role', render: (row) => roleLabel(row.role) },
-            ...(role === 'CLINIC_MANAGER' ? [] : [{ key: 'departments', header: 'Departments', render: (row) => row.departments.map((item) => item.code).join(', ') || '—' }]),
+            ...(isReceptionist
+              ? [{ key: 'email', header: 'Email', render: (row) => row.email || '—' }]
+              : usesContactForm || !role
+                ? [
+                  { key: 'email', header: 'Email', render: (row) => row.email || '—' },
+                  { key: 'phone', header: 'Contact number', render: (row) => row.phone || '—' },
+                ]
+                : [{ key: 'username', header: 'Username' }]),
+            ...(!isReceptionist ? [{ key: 'role', header: 'Role', render: (row) => roleLabel(row.role) }] : []),
+            ...(role === 'CLINIC_MANAGER' || isReceptionist ? [] : [{ key: 'departments', header: 'Departments', render: (row) => row.departments.map((item) => item.code).join(', ') || '—' }]),
             { key: 'isActive', header: 'Status', render: (row) => <Badge tone={row.isActive ? 'green' : 'rose'}>{row.isActive ? 'Active' : 'Inactive'}</Badge> },
             { key: 'actions', header: '', render: (row) => (
               <div className="flex flex-wrap gap-2">
@@ -147,10 +166,15 @@ export function UserAdmin({ role, title }) {
         />
         <Pagination meta={data?.meta} onPage={setPage} />
       </div>
-      <Modal open={open} title={isDoctor ? 'Add doctor' : accountRole === 'CLINIC_MANAGER' ? 'Add clinic manager' : 'Add administrator'} onClose={() => setOpen(false)}>
+      <Modal open={open} title={modalTitle} onClose={() => setOpen(false)}>
         <form className="space-y-3" onSubmit={create}>
           <Field label="Name" error={fieldErrors.fullName}><TextInput value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required /></Field>
-          {usesContactForm ? (
+          {isReceptionist ? (
+            <>
+              <Field label="Email" error={fieldErrors.email}><TextInput type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
+              <PasswordField id="new-account-password" label="Password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} autoComplete="new-password" error={fieldErrors.password} />
+            </>
+          ) : usesContactForm ? (
             <>
               <Field label="Email" error={fieldErrors.email}><TextInput type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
               <Field label="Contact number" error={fieldErrors.phone}><TextInput value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} inputMode="tel" required /></Field>
@@ -168,6 +192,7 @@ export function UserAdmin({ role, title }) {
                 <option value="ADMIN">Administrator</option>
                 <option value="CLINIC_MANAGER">Clinic manager</option>
                 <option value="DOCTOR">Doctor</option>
+                <option value="RECEPTIONIST">Receptionist</option>
               </select>
             </Field>
           )}
@@ -185,15 +210,17 @@ export function UserAdmin({ role, title }) {
               {fieldErrors.departments && <p className="text-xs text-rose-600">{fieldErrors.departments}</p>}
             </div>
           )}
-          <Button type="submit" className="w-full sm:w-auto">Create</Button>
+          <Button type="submit" className="w-full sm:w-auto">{isReceptionist ? 'Add' : 'Create'}</Button>
         </form>
       </Modal>
-      <Modal open={Boolean(editing)} title="Edit account" onClose={() => setEditing(null)}>
+      <Modal open={Boolean(editing)} title={editing?.role === 'RECEPTIONIST' ? 'Edit receptionist' : 'Edit account'} onClose={() => setEditing(null)}>
         {editing && (
           <form className="space-y-3" onSubmit={saveEdit}>
             <Field label="Name"><TextInput value={editing.fullName} onChange={(event) => setEditing({ ...editing, fullName: event.target.value })} required /></Field>
             <Field label="Email"><TextInput type="email" value={editing.email} onChange={(event) => setEditing({ ...editing, email: event.target.value })} /></Field>
-            <Field label="Contact number"><TextInput value={editing.phone} onChange={(event) => setEditing({ ...editing, phone: event.target.value })} inputMode="tel" /></Field>
+            {editing.role !== 'RECEPTIONIST' && (
+              <Field label="Contact number"><TextInput value={editing.phone} onChange={(event) => setEditing({ ...editing, phone: event.target.value })} inputMode="tel" /></Field>
+            )}
             {editing.role === 'DOCTOR' && (
               <div className="space-y-2 text-sm">
                 {departments.map((department) => {
