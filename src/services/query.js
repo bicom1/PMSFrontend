@@ -7,17 +7,32 @@ import { useToast } from '../components/common/ui.jsx';
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 5 * 60_000,
-      gcTime: 30 * 60_000,
+      staleTime: 10 * 60_000,
+      gcTime: 60 * 60_000,
       refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-      retry: 0,
+      refetchOnReconnect: 'always',
+      refetchOnMount: false,
+      retry: 1,
+      retryDelay: (attempt) => Math.min(1000 * 2 ** attempt, 8000),
+      networkMode: 'offlineFirst',
       placeholderData: keepPreviousData,
+    },
+    mutations: {
+      networkMode: 'offlineFirst',
+      retry: 0,
     },
   },
 });
 
-export function useDebouncedValue(value, delay = 200) {
+/** Poll only while the tab is visible — saves battery and bandwidth on weak links. */
+export function refetchWhenVisible(intervalMs) {
+  return () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
+    return intervalMs;
+  };
+}
+
+export function useDebouncedValue(value, delay = 350) {
   const [debounced, setDebounced] = useState(value);
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(value), delay);
@@ -50,6 +65,26 @@ export function prefetchApi(queryKey, url, params) {
   return queryClient.prefetchQuery({
     queryKey,
     queryFn: ({ signal }) => api.get(url, params, { signal }),
-    staleTime: 5 * 60_000,
+    staleTime: 10 * 60_000,
   });
+}
+
+export function readSessionCache(key) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.savedAt || Date.now() - parsed.savedAt > 30 * 60_000) return null;
+    return parsed.data;
+  } catch {
+    return null;
+  }
+}
+
+export function writeSessionCache(key, data) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), data }));
+  } catch {
+    // quota / private mode
+  }
 }

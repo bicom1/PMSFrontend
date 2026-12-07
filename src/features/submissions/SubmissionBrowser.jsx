@@ -5,7 +5,7 @@ import { formatWhen } from '../../utils/format.js';
 import { Badge, Button, PageHeader, RecordState, statusTone, TextInput } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { Pagination } from '../../components/common/ui.jsx';
-import { useApiQuery, useDebouncedValue, usePagedQuery, useQueryError } from '../../services/query.js';
+import { refetchWhenVisible, useApiQuery, useDebouncedValue, usePagedQuery, useQueryError } from '../../services/query.js';
 
 export default function SubmissionBrowser({ title, endpoint, basePath, doctorMode = false }) {
   const navigate = useNavigate();
@@ -17,12 +17,12 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
   const search = useDebouncedValue(query.search);
   const params = useMemo(() => Object.fromEntries(Object.entries({ ...query, search }).filter(([, value]) => value)), [query, search]);
   const list = usePagedQuery(['submissions', endpoint, params], endpoint, params, {
-    staleTime: 0,
-    refetchInterval: doctorMode ? 5_000 : 10_000,
-    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+    refetchInterval: refetchWhenVisible(doctorMode ? 45_000 : 60_000),
+    refetchOnWindowFocus: false,
   });
-  const doctorList = useApiQuery(['directory-doctors'], '/directory/doctors', { limit: '100' }, { enabled: !doctorMode, staleTime: 5 * 60_000 });
-  const procedureList = useApiQuery(['procedures', 'active'], '/procedures', { active: 'true' }, { enabled: !doctorMode, staleTime: 5 * 60_000 });
+  const doctorList = useApiQuery(['directory-doctors'], '/directory/doctors', { limit: '100' }, { enabled: !doctorMode, staleTime: 10 * 60_000 });
+  const procedureList = useApiQuery(['procedures', 'active'], '/procedures', { active: 'true' }, { enabled: !doctorMode, staleTime: 10 * 60_000 });
   useQueryError(list.error);
   const result = list.data;
   const doctors = doctorList.data?.data || [];

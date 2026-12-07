@@ -9,11 +9,11 @@ import ManagerLayout from './layouts/ManagerLayout.jsx';
 import DoctorLayout from './layouts/DoctorLayout.jsx';
 import ReceptionLayout from './layouts/ReceptionLayout.jsx';
 import Login from './pages/auth/Login.jsx';
-import DashboardScreen from './features/dashboard/DashboardScreen.jsx';
-import NewPatient from './pages/manager/NewPatient.jsx';
-import IntakeForm from './features/intake/IntakeForm.jsx';
 import PublicIntakeLayout from './layouts/PublicIntakeLayout.jsx';
 
+const DashboardScreen = lazy(() => import('./features/dashboard/DashboardScreen.jsx'));
+const NewPatient = lazy(() => import('./pages/manager/NewPatient.jsx'));
+const IntakeForm = lazy(() => import('./features/intake/IntakeForm.jsx'));
 const SubmissionBrowser = lazy(() => import('./features/submissions/SubmissionBrowser.jsx'));
 const SubmissionRecord = lazy(() => import('./features/submissions/SubmissionRecord.jsx'));
 const PatientBrowser = lazy(() => import('./features/patients/PatientBrowser.jsx'));
@@ -42,7 +42,9 @@ function PublicIntakePage() {
   const code = raw === 'skin' ? 'SKIN' : 'DENTAL';
   return (
     <PublicIntakeLayout>
-      <IntakeForm departmentCode={code} publicMode />
+      <Suspense fallback={null}>
+        <IntakeForm departmentCode={code} publicMode />
+      </Suspense>
     </PublicIntakeLayout>
   );
 }

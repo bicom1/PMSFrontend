@@ -6,7 +6,7 @@ import { Bell, X } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { formatWhen } from '../../utils/format.js';
 import { RecordState } from '../common/ui.jsx';
-import { useApiQuery } from '../../services/query.js';
+import { refetchWhenVisible, useApiQuery } from '../../services/query.js';
 
 export default function DoctorAlerts() {
   const navigate = useNavigate();
@@ -16,10 +16,10 @@ export default function DoctorAlerts() {
   const isDoctor = role === 'DOCTOR';
   const alerts = useApiQuery(['alerts', role], isDoctor ? '/doctor/notifications' : '/inbox', undefined, {
     enabled: Boolean(role),
-    staleTime: 0,
+    staleTime: 30_000,
     placeholderData: (previous) => previous,
-    refetchInterval: 5_000,
-    refetchOnWindowFocus: true,
+    refetchInterval: refetchWhenVisible(60_000),
+    refetchOnWindowFocus: false,
   });
   const items = alerts.data?.data?.items || [];
   const unread = alerts.data?.data?.unread || 0;

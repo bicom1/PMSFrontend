@@ -6,6 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api.js';
+import { readSessionCache, writeSessionCache } from '../../services/query.js';
 import { calculateAge, clinicToday, errorMessage, heightOptions } from '../../utils/format.js';
 import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } from '../../utils/identity.js';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
@@ -160,45 +161,56 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const watchedCnic = watch('cnic');
   const age = useMemo(() => calculateAge(dob), [dob]);
 
+  function applyPublicBundle(data) {
+    setFormFields(data.formFields || []);
+    setPolicy(data.policy);
+    setDoctors(data.doctors || []);
+    setProcedures(data.procedures || []);
+    const catalogData = data.catalog || {};
+    setCatalog({
+      occupations: catalogData.occupations || [],
+      nationalities: catalogData.nationalities || [],
+      cities: catalogData.cities || [],
+      referrals: catalogData.referrals || [],
+      GENDER: genders,
+      WEIGHT: weights,
+      HEIGHT: heights,
+      FOLLOW_UP: followUpOptions,
+      NATIONALITY: catalogData.nationalities || [],
+      OCCUPATION: catalogData.occupations || [],
+      CITY: catalogData.cities || [],
+      REFERRAL_SOURCE: catalogData.referrals || [],
+      ANESTHESIA_TYPE: catalogData.ANESTHESIA_TYPE || [],
+      DIET: catalogData.DIET || [],
+      BLOOD_TEST_STATUS: catalogData.BLOOD_TEST_STATUS || [],
+      SURGERY_LOCATION: catalogData.SURGERY_LOCATION || [],
+      MRI_STATUS: catalogData.MRI_STATUS || [],
+    });
+    const pakistan = (catalogData.nationalities || []).find((item) => item.value === 'pakistan');
+    if (pakistan) setValue('nationality', pakistan.value);
+  }
+
   useEffect(() => {
     let active = true;
     async function load() {
       try {
         if (publicMode) {
+          const cacheKey = `public-intake:${departmentCode}`;
+          const cachedBundle = readSessionCache(cacheKey);
+          if (cachedBundle) {
+            applyPublicBundle(cachedBundle);
+            if (active) setLoading(false);
+          }
           const bundle = await api.get(`/public/intake/${departmentCode}`);
           if (!active) return;
           const data = bundle.data;
-          setFormFields(data.formFields || []);
-          setPolicy(data.policy);
-          setDoctors(data.doctors || []);
-          setProcedures(data.procedures || []);
-          const catalogData = data.catalog || {};
-          setCatalog({
-            occupations: catalogData.occupations || [],
-            nationalities: catalogData.nationalities || [],
-            cities: catalogData.cities || [],
-            referrals: catalogData.referrals || [],
-            GENDER: genders,
-            WEIGHT: weights,
-            HEIGHT: heights,
-            FOLLOW_UP: followUpOptions,
-            NATIONALITY: catalogData.nationalities || [],
-            OCCUPATION: catalogData.occupations || [],
-            CITY: catalogData.cities || [],
-            REFERRAL_SOURCE: catalogData.referrals || [],
-            ANESTHESIA_TYPE: catalogData.ANESTHESIA_TYPE || [],
-            DIET: catalogData.DIET || [],
-            BLOOD_TEST_STATUS: catalogData.BLOOD_TEST_STATUS || [],
-            SURGERY_LOCATION: catalogData.SURGERY_LOCATION || [],
-            MRI_STATUS: catalogData.MRI_STATUS || [],
-          });
-          const pakistan = (catalogData.nationalities || []).find((item) => item.value === 'pakistan');
-          if (pakistan) setValue('nationality', pakistan.value);
+          writeSessionCache(cacheKey, data);
+          applyPublicBundle(data);
         } else {
         const cached = (key, url, params) => queryClient.fetchQuery({
           queryKey: key,
           queryFn: () => api.get(url, params),
-          staleTime: 5 * 60_000,
+          staleTime: 10 * 60_000,
         });
         const [departments, policyBody, fieldBody, occupationBody, nationalityBody, cityBody, referralBody] = await Promise.all([
           cached(['departments', 'active'], '/departments', { active: 'true' }),
@@ -319,7 +331,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   useEffect(() => {
     if (loading) return;
     if (nameError(watchedName) || phoneError(watchedPhone) || cnicError(watchedCnic)) return undefined;
-    const timer = setTimeout(() => { checkIdentity(); }, 500);
+    const timer = setTimeout(() => { checkIdentity(); }, 900);
     return () => clearTimeout(timer);
   }, [watchedName, watchedPhone, watchedCnic, loading, departmentCode]);
 

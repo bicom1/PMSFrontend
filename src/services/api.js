@@ -4,6 +4,10 @@ import { getAccessToken, setAccessToken } from './token.js';
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
   withCredentials: true,
+  timeout: 60_000,
+  headers: {
+    Accept: 'application/json',
+  },
 });
 
 http.interceptors.request.use((config) => {

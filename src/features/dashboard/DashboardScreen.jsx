@@ -1,11 +1,13 @@
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar } from 'recharts';
+import { lazy, Suspense } from 'react';
 import { keepPreviousData } from '@tanstack/react-query';
 import { CalendarCheck, CalendarX, ClipboardList, Clock, Stethoscope, UserCheck, UserPlus, Users } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, RecordState, StatCard, statusTone } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
-import { useApiQuery, useQueryError } from '../../services/query.js';
+import { refetchWhenVisible, useApiQuery, useQueryError } from '../../services/query.js';
 import { departmentLabel } from '../../utils/departments.js';
+
+const DashboardCharts = lazy(() => import('./DashboardCharts.jsx'));
 
 const EMPTY_DASHBOARD = {
   todayRegistrations: 0,
@@ -40,9 +42,9 @@ export default function DashboardScreen({ role }) {
         ? '/reception/dashboard'
         : '/manager/dashboard';
   const dashboard = useApiQuery(['dashboard', role], path, undefined, {
-    staleTime: 15_000,
+    staleTime: 60_000,
     placeholderData: keepPreviousData,
-    refetchInterval: role === 'DOCTOR' ? 5_000 : 30_000,
+    refetchInterval: refetchWhenVisible(role === 'DOCTOR' ? 45_000 : 90_000),
     refetchOnWindowFocus: false,
   });
   useQueryError(dashboard.error);
@@ -112,37 +114,9 @@ export default function DashboardScreen({ role }) {
         {stats.map((item, index) => <StatCard key={item.label} {...item} className={cardSpan(index)} />)}
       </div>
       {data.analytics && (
-        <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-          <div className="card min-w-0 p-4">
-            <h2 className="mb-3 text-xl font-bold">Submissions per day</h2>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={data.analytics.submissionsPerDay}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                  <Tooltip />
-                  <Area dataKey="count" stroke="#0f766e" fill="#99f6e4" />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-          <div className="card min-w-0 overflow-hidden p-4">
-            <h2 className="mb-3 text-xl font-bold">Bookings per doctor</h2>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data.analytics.bookingsPerDoctor}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                  <XAxis dataKey="doctor" tick={{ fontSize: 12 }} />
-                  <YAxis allowDecimals={false} />
-                  <Tooltip />
-                  <Bar dataKey="booked" fill="#0f766e" radius={6} />
-                  <Bar dataKey="notBooked" fill="#f59e0b" radius={6} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <DashboardCharts analytics={data.analytics} />
+        </Suspense>
       )}
       {data.departmentStats && (
         <div className="grid gap-4 md:grid-cols-2">

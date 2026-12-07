@@ -114,16 +114,9 @@ export default function SubmissionRecord({ id }) {
   }
 
   async function load() {
-    // Always hit the network so saved department details appear without a full page reload.
-    await queryClient.cancelQueries({ queryKey: ['submission', id] });
-    queryClient.removeQueries({ queryKey: ['submission', id] });
     const body = await api.get(detailPath);
     queryClient.setQueryData(['submission', id, detailPath], body);
     applyRecord(body);
-    queryClient.invalidateQueries({ queryKey: ['submissions'] });
-    queryClient.invalidateQueries({ queryKey: ['patients'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    queryClient.invalidateQueries({ queryKey: ['alerts'] });
   }
 
   useEffect(() => {
@@ -135,6 +128,7 @@ export default function SubmissionRecord({ id }) {
     // Doctors load via /doctor/patients so assigned doctors always receive department form details.
     async function refresh(silent = false) {
       try {
+        if (silent && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         const body = await api.get(detailPath);
         if (!active) return;
         queryClient.setQueryData(['submission', id, detailPath], body);
@@ -156,16 +150,13 @@ export default function SubmissionRecord({ id }) {
           return;
         }
         applyRecord(body);
-        queryClient.invalidateQueries({ queryKey: ['alerts'] });
-        queryClient.invalidateQueries({ queryKey: ['submissions'] });
-        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       } catch (error) {
         if (active && !silent) toast.error(errorMessage(error));
       }
     }
     refresh(Boolean(cached?.data));
-    // Keep Skin/Dental department details in sync without a manual page reload.
-    const timer = setInterval(() => { refresh(true); }, 5_000);
+    // Slow silent sync — avoids hammering weak connections.
+    const timer = setInterval(() => { refresh(true); }, 60_000);
     (async () => {
       try {
         const all = await queryClient.fetchQuery({

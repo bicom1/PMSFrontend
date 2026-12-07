@@ -1,6 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
-import { Html5Qrcode } from 'html5-qrcode';
 import { Link, useNavigate } from 'react-router-dom';
 import { Camera, QrCode, ScanFace, Smile } from 'lucide-react';
 import { Button, PageHeader, useToast } from '../../components/common/ui.jsx';
@@ -39,7 +37,8 @@ function QrCard({ code, title, prefix, icon: Icon }) {
 
   useEffect(() => {
     let active = true;
-    QRCode.toDataURL(url, { width: 280, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } })
+    import('qrcode')
+      .then(({ default: QRCode }) => QRCode.toDataURL(url, { width: 280, margin: 1, color: { dark: '#0f172a', light: '#ffffff' } }))
       .then((value) => { if (active) setDataUrl(value); })
       .catch(() => { if (active) setDataUrl(''); });
     return () => { active = false; };
@@ -81,6 +80,7 @@ export default function QrIntakeScreen() {
     try {
       setScanning(true);
       await new Promise((resolve) => requestAnimationFrame(() => resolve()));
+      const { Html5Qrcode } = await import('html5-qrcode');
       const scanner = new Html5Qrcode(regionId);
       scannerRef.current = scanner;
       await scanner.start(

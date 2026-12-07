@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import { formatWhen } from '../../utils/format.js';
 import { Badge, PageHeader, RecordState } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
-import { useApiQuery, useQueryError } from '../../services/query.js';
+import { refetchWhenVisible, useApiQuery, useQueryError } from '../../services/query.js';
 
 export default function FormsNeedAttention() {
   const navigate = useNavigate();
@@ -11,8 +11,8 @@ export default function FormsNeedAttention() {
   const basePath = role === 'ADMIN' ? '/admin/submissions' : '/manager/submissions';
   const inbox = useApiQuery(['alerts', role, 'attention'], '/inbox', undefined, {
     enabled: Boolean(role),
-    staleTime: 5_000,
-    refetchInterval: 10_000,
+    staleTime: 30_000,
+    refetchInterval: refetchWhenVisible(60_000),
     refetchOnWindowFocus: false,
   });
   useQueryError(inbox.error);
