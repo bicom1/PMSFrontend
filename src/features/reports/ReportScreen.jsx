@@ -77,7 +77,7 @@ export default function ReportScreen({ allowClinical = false }) {
       <PageHeader
         title="Reports & analytics"
         text={allowClinical
-          ? 'Filter and export appointment records across Skin and Surgery.'
+          ? 'Filter and export appointment records across Skin and Dental.'
           : 'Filter and export appointment records. Clinical notes remain with clinicians and administrators.'}
         actions={(
           <>
@@ -164,7 +164,7 @@ export default function ReportScreen({ allowClinical = false }) {
           <h2 className="text-xl font-bold text-ink-900">Matching appointments</h2>
           <p className="text-sm font-bold text-slate-600">{report?.meta?.total || 0} appointments match the current filters</p>
         </div>
-        {reportQuery.isPending && <Spinner label="Loading appointments" />}
+        {reportQuery.isPending && !reportQuery.data && <div className="space-y-3 py-4">{[1,2,3].map((row) => <div key={row} className="h-10 animate-pulse rounded-xl bg-slate-100" />)}</div>}
         <DataTable
           rows={report?.items || []}
           rowKey={(row) => row.id}

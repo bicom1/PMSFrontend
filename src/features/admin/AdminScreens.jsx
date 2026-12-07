@@ -221,7 +221,7 @@ export function DepartmentAdmin() {
   const [selected, setSelected] = useState(null);
   return (
     <div>
-      <PageHeader title="Departments" text="Skin and Surgery keep separate patient ID sequences. Names can be edited; codes stay fixed." />
+      <PageHeader title="Departments" text="Skin and Dental keep separate patient ID sequences. Names can be edited; codes stay fixed." />
       <div className="grid gap-4 md:grid-cols-2">
         {(data?.data || []).map((department) => (
           <form key={department._id} className="card space-y-3 p-5" onSubmit={async (event) => {
@@ -374,12 +374,12 @@ export function PolicyAdmin() {
   const [departmentCode, setDepartmentCode] = useState('SKIN');
   const { data, reload, toast } = useLoad(['policy-versions', departmentCode], () => api.get('/policy/versions', { departmentCode }));
   const [items, setItems] = useState('');
-  const label = departmentCode === 'SKIN' ? 'Skin' : 'Surgery';
+  const label = departmentCode === 'SKIN' ? 'Skin' : 'Dental';
   return (
     <div className="space-y-4">
-      <PageHeader title="Policy acknowledgement" text="Skin and Surgery each have their own policy. Publishing updates the acknowledgement text for that department. Earlier acknowledgements stay attached to the submissions that already used them." />
+      <PageHeader title="Policy acknowledgement" text="Skin and Dental each have their own policy. Publishing updates the acknowledgement text for that department. Earlier acknowledgements stay attached to the submissions that already used them." />
       <div className="flex flex-wrap gap-2">
-        {['SKIN', 'SURGERY'].map((code) => (
+        {['SKIN', 'DENTAL'].map((code) => (
           <button
             key={code}
             type="button"

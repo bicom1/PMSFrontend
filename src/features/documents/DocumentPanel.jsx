@@ -28,7 +28,7 @@ function fileProblem(file) {
 
 function departmentLabel(code) {
   if (code === 'SKIN') return 'Skin';
-  if (code === 'SURGERY') return 'Surgery';
+  if (code === 'DENTAL') return 'Dental';
   return code || 'Visit';
 }
 

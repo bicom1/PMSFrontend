@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { formatWhen } from '../../utils/format.js';
-import { Badge, PageHeader, RecordState, Spinner } from '../../components/common/ui.jsx';
+import { Badge, PageHeader, RecordState } from '../../components/common/ui.jsx';
+import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { useApiQuery, useQueryError } from '../../services/query.js';
 
@@ -20,7 +21,7 @@ export default function FormsNeedAttention() {
   const items = inbox.data?.data?.items || [];
   const unread = inbox.data?.data?.unread || 0;
 
-  if (inbox.isPending && !inbox.data) return <Spinner label="Loading forms that need attention" />;
+  if (inbox.isPending && !inbox.data) return <PageSkeleton />;
 
   return (
     <div>
@@ -47,7 +48,7 @@ export default function FormsNeedAttention() {
             {
               key: 'departmentCode',
               header: 'Department',
-              render: (row) => <Badge tone="teal">{row.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'}</Badge>,
+              render: (row) => <Badge tone="teal">{row.departmentCode === 'SKIN' ? 'Skin' : 'Dental'}</Badge>,
             },
             { key: 'createdAt', header: 'Submitted', render: (row) => formatWhen(row.createdAt) },
           ]}

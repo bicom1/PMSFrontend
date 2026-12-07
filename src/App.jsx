@@ -4,11 +4,13 @@ import { useDispatch, useSelector } from 'react-redux';
 import { bootstrapAuth } from './store/authSlice.js';
 import { homeFor } from './store/store.js';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
-import { BootScreen } from './components/common/ClinicLogo.jsx';
+import { SoftFallback } from './components/common/PageSkeleton.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import ManagerLayout from './layouts/ManagerLayout.jsx';
 import DoctorLayout from './layouts/DoctorLayout.jsx';
+import ReceptionLayout from './layouts/ReceptionLayout.jsx';
 import Login from './pages/auth/Login.jsx';
+
 const DashboardScreen = lazy(() => import('./features/dashboard/DashboardScreen.jsx'));
 const NewPatient = lazy(() => import('./pages/manager/NewPatient.jsx'));
 const IntakeForm = lazy(() => import('./features/intake/IntakeForm.jsx'));
@@ -27,10 +29,17 @@ const PolicyAdmin = lazy(() => import('./features/admin/AdminScreens.jsx').then(
 const FormsNeedAttention = lazy(() => import('./features/submissions/FormsNeedAttention.jsx'));
 const AuditScreen = lazy(() => import('./features/admin/AdminScreens.jsx').then((module) => ({ default: module.AuditScreen })));
 const SettingsScreen = lazy(() => import('./features/admin/AdminScreens.jsx').then((module) => ({ default: module.SettingsScreen })));
+const QrIntakeScreen = lazy(() => import('./features/qr/QrIntakeScreen.jsx'));
 
 function RecordPage() {
   const { id } = useParams();
   return <SubmissionRecord id={id} />;
+}
+
+function PublicIntakePage() {
+  const { department } = useParams();
+  const code = String(department || '').toLowerCase() === 'skin' ? 'SKIN' : 'DENTAL';
+  return <IntakeForm departmentCode={code} publicMode />;
 }
 
 export default function App() {
@@ -39,16 +48,29 @@ export default function App() {
   useEffect(() => { dispatch(bootstrapAuth()); }, [dispatch]);
 
   return (
-    <Suspense fallback={<BootScreen />}>
+    <Suspense fallback={<SoftFallback />}>
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Navigate to="/login" replace />} />
+        <Route path="/q/:department" element={<PublicIntakePage />} />
         <Route path="/" element={status === 'authenticated' ? <Navigate to={homeFor(user.role)} replace /> : <Navigate to="/login" replace />} />
+
+        <Route path="/reception" element={<ProtectedRoute roles={['RECEPTIONIST']}><ReceptionLayout /></ProtectedRoute>}>
+          <Route index element={<DashboardScreen role="RECEPTIONIST" />} />
+          <Route path="patients/new" element={<NewPatient base="/reception/patients/new" />} />
+          <Route path="patients/new/skin" element={<IntakeForm departmentCode="SKIN" />} />
+          <Route path="patients/new/dental" element={<IntakeForm departmentCode="DENTAL" />} />
+          <Route path="patients/new/surgery" element={<Navigate to="/reception/patients/new/dental" replace />} />
+          <Route path="qr" element={<QrIntakeScreen />} />
+        </Route>
+
         <Route path="/manager" element={<ProtectedRoute roles={['CLINIC_MANAGER', 'ADMIN']}><ManagerLayout /></ProtectedRoute>}>
           <Route index element={<DashboardScreen role="CLINIC_MANAGER" />} />
           <Route path="patients/new" element={<NewPatient />} />
           <Route path="patients/new/skin" element={<IntakeForm departmentCode="SKIN" />} />
-          <Route path="patients/new/surgery" element={<IntakeForm departmentCode="SURGERY" />} />
+          <Route path="patients/new/dental" element={<IntakeForm departmentCode="DENTAL" />} />
+          <Route path="patients/new/surgery" element={<Navigate to="/manager/patients/new/dental" replace />} />
+          <Route path="qr" element={<QrIntakeScreen />} />
           <Route path="attention" element={<FormsNeedAttention />} />
           <Route path="submissions" element={<SubmissionBrowser title="Submitted forms" endpoint="/submissions" basePath="/manager/submissions" />} />
           <Route path="submissions/:id" element={<RecordPage />} />
@@ -57,11 +79,13 @@ export default function App() {
           <Route path="procedures" element={<ProcedureAdmin />} />
           <Route path="form-management" element={<FormManagementHome />} />
           <Route path="form-management/skin" element={<FormManagementScreen departmentCode="SKIN" />} />
-          <Route path="form-management/surgery" element={<FormManagementScreen departmentCode="SURGERY" />} />
+          <Route path="form-management/dental" element={<FormManagementScreen departmentCode="DENTAL" />} />
+          <Route path="form-management/surgery" element={<Navigate to="/manager/form-management/dental" replace />} />
           <Route path="policy" element={<PolicyAdmin />} />
           <Route path="reports" element={<ReportScreen />} />
           <Route path="profile" element={<ProfilePage />} />
         </Route>
+
         <Route path="/doctor" element={<ProtectedRoute roles={['DOCTOR']}><DoctorLayout /></ProtectedRoute>}>
           <Route index element={<DashboardScreen role="DOCTOR" />} />
           <Route path="consultations" element={<SubmissionBrowser title="Consultations" endpoint="/doctor/patients" basePath="/doctor/consultations" doctorMode />} />
@@ -70,24 +94,29 @@ export default function App() {
           <Route path="patients/:id" element={<RecordPage />} />
           <Route path="profile" element={<ProfilePage />} />
         </Route>
+
         <Route path="/admin" element={<ProtectedRoute roles={['ADMIN']}><AdminLayout /></ProtectedRoute>}>
           <Route index element={<DashboardScreen role="ADMIN" />} />
           <Route path="patients" element={<PatientBrowser basePath="/admin/patients" />} />
           <Route path="patients/new" element={<NewPatient base="/admin/patients/new" />} />
           <Route path="patients/new/skin" element={<IntakeForm departmentCode="SKIN" />} />
-          <Route path="patients/new/surgery" element={<IntakeForm departmentCode="SURGERY" />} />
+          <Route path="patients/new/dental" element={<IntakeForm departmentCode="DENTAL" />} />
+          <Route path="patients/new/surgery" element={<Navigate to="/admin/patients/new/dental" replace />} />
+          <Route path="qr" element={<QrIntakeScreen />} />
           <Route path="patients/:id" element={<PatientProfilePage submissionBase="/admin/submissions" />} />
           <Route path="attention" element={<FormsNeedAttention />} />
           <Route path="submissions" element={<SubmissionBrowser title="All submissions" endpoint="/submissions" basePath="/admin/submissions" />} />
           <Route path="submissions/:id" element={<RecordPage />} />
           <Route path="doctors" element={<UserAdmin key="doctors" role="DOCTOR" title="Doctors" />} />
           <Route path="managers" element={<UserAdmin key="managers" role="CLINIC_MANAGER" title="Clinic managers" />} />
+          <Route path="receptionists" element={<UserAdmin key="receptionists" role="RECEPTIONIST" title="Receptionists" />} />
           <Route path="users" element={<UserAdmin title="Users and roles" />} />
           <Route path="departments" element={<DepartmentAdmin />} />
           <Route path="procedures" element={<ProcedureAdmin />} />
           <Route path="form-management" element={<FormManagementHome base="/admin/form-management" />} />
           <Route path="form-management/skin" element={<FormManagementScreen departmentCode="SKIN" base="/admin/form-management" />} />
-          <Route path="form-management/surgery" element={<FormManagementScreen departmentCode="SURGERY" base="/admin/form-management" />} />
+          <Route path="form-management/dental" element={<FormManagementScreen departmentCode="DENTAL" base="/admin/form-management" />} />
+          <Route path="form-management/surgery" element={<Navigate to="/admin/form-management/dental" replace />} />
           <Route path="master-data" element={<Navigate to="/admin/form-management" replace />} />
           <Route path="policy" element={<PolicyAdmin />} />
           <Route path="reports" element={<ReportScreen allowClinical />} />

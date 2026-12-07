@@ -1,16 +1,30 @@
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, BarChart, Bar } from 'recharts';
 import { keepPreviousData } from '@tanstack/react-query';
-import { CalendarCheck, CalendarX, ClipboardList, Clock, Stethoscope, UserCheck, UserPlus, Users } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
-import { Badge, RecordState, Spinner, StatCard, statusTone } from '../../components/common/ui.jsx';
+import { CalendarCheck, CalendarX, ClipboardList, Clock, QrCode, Stethoscope, UserCheck, UserPlus, Users } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Badge, RecordState, StatCard, statusTone } from '../../components/common/ui.jsx';
+import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { useApiQuery, useQueryError } from '../../services/query.js';
 import { errorMessage } from '../../utils/format.js';
+import { departmentLabel } from '../../utils/departments.js';
 
 export default function DashboardScreen({ role }) {
   const navigate = useNavigate();
-  const recordBase = role === 'ADMIN' ? '/admin/submissions' : role === 'DOCTOR' ? '/doctor/consultations' : '/manager/submissions';
-  const path = role === 'ADMIN' ? '/admin/dashboard' : role === 'DOCTOR' ? '/doctor/dashboard' : '/manager/dashboard';
+  const recordBase = role === 'ADMIN'
+    ? '/admin/submissions'
+    : role === 'DOCTOR'
+      ? '/doctor/consultations'
+      : role === 'RECEPTIONIST'
+        ? '/reception/patients/new'
+        : '/manager/submissions';
+  const path = role === 'ADMIN'
+    ? '/admin/dashboard'
+    : role === 'DOCTOR'
+      ? '/doctor/dashboard'
+      : role === 'RECEPTIONIST'
+        ? '/reception/dashboard'
+        : '/manager/dashboard';
   const dashboard = useApiQuery(['dashboard', role], path, undefined, {
     staleTime: 0,
     placeholderData: keepPreviousData,
@@ -19,7 +33,7 @@ export default function DashboardScreen({ role }) {
   });
   useQueryError(dashboard.error);
   const data = dashboard.data?.data;
-  if (dashboard.isPending && !data) return <Spinner label="Loading dashboard" />;
+  if (dashboard.isPending && !data) return <PageSkeleton />;
   if (!data) {
     return (
       <div className="card p-6">
@@ -28,6 +42,44 @@ export default function DashboardScreen({ role }) {
       </div>
     );
   }
+
+  if (role === 'RECEPTIONIST') {
+    return (
+      <div className="space-y-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <StatCard label="Today's registrations" value={data.todayRegistrations} icon={UserPlus} />
+          <StatCard label="Total submissions" value={data.totalSubmissions} icon={ClipboardList} />
+          <StatCard label="QR intake" value="Skin + Dental" hint="Patients can scan and register live" icon={QrCode} />
+        </div>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Link to="/reception/patients/new" className="card p-5 transition hover:border-brand-600 hover:bg-teal-50/40">
+            <h2 className="text-xl font-bold text-ink-900">New patient form</h2>
+            <p className="mt-2 text-base font-bold text-slate-600">Register Skin or Dental visits.</p>
+          </Link>
+          <Link to="/reception/qr" className="card p-5 transition hover:border-brand-600 hover:bg-teal-50/40">
+            <h2 className="text-xl font-bold text-ink-900">QR intake</h2>
+            <p className="mt-2 text-base font-bold text-slate-600">Show or scan QR codes for patient self-registration.</p>
+          </Link>
+        </div>
+        <div className="card p-4">
+          <h2 className="mb-3 font-bold">Recent registrations</h2>
+          <DataTable
+            rows={data.recent || []}
+            rowKey={(row) => row.id}
+            emptyTitle="No submissions yet"
+            emptyText="New registrations will show up here."
+            columns={[
+              { key: 'patientCode', header: 'Patient ID' },
+              { key: 'patientName', header: 'Name' },
+              { key: 'departmentCode', header: 'Department', render: (row) => departmentLabel(row.departmentCode) },
+              { key: 'procedure', header: 'Procedure' },
+            ]}
+          />
+        </div>
+      </div>
+    );
+  }
+
   const stats = role === 'DOCTOR'
     ? [
       { label: 'Consultations', value: data.myPatients, icon: Stethoscope },
@@ -98,7 +150,7 @@ export default function DashboardScreen({ role }) {
         <div className="grid gap-4 md:grid-cols-2">
           {data.departmentStats.map((item) => (
             <div key={item.department} className="card p-5 transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
-              <h3 className="text-xl font-bold">{item.department === 'SKIN' ? 'Skin' : 'Surgery'}</h3>
+              <h3 className="text-xl font-bold">{departmentLabel(item.department)}</h3>
               <p className="mt-2 text-base font-bold text-slate-600">{item.patients} patients · {item.booked} booked · {item.notBooked} not booked</p>
             </div>
           ))}

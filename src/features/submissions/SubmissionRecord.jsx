@@ -4,7 +4,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useSelector } from 'react-redux';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
-import { Badge, Button, Field, PageHeader, Spinner, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
+import { Badge, Button, Field, PageHeader, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
+import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import DocumentPanel from '../documents/DocumentPanel.jsx';
 import VoiceDocumentation from '../voice/VoiceDocumentation.jsx';
@@ -21,9 +22,9 @@ function surgeryDetailRows(details) {
       ['Anesthesia type', ''],
       ['Diet', ''],
       ['Blood test status', ''],
-      ['Location of surgery', ''],
+      ['Location of procedure', ''],
       ['MRI', ''],
-      ['Surgery cost', ''],
+      ['Dental cost', ''],
       ['Follow-up sessions', ''],
       ['Any other', ''],
     ];
@@ -32,9 +33,9 @@ function surgeryDetailRows(details) {
     ['Anesthesia type', details.anesthesiaTypeLabel || details.anesthesiaType],
     ['Diet', details.dietLabel || details.diet],
     ['Blood test status', details.bloodTestStatusLabel || details.bloodTestStatus],
-    ['Location of surgery', details.locationOfSurgeryLabel || details.locationOfSurgery],
+    ['Location of procedure', details.locationOfSurgeryLabel || details.locationOfSurgery],
     ['MRI', details.mriLabel || details.mri],
-    ['Surgery cost', details.surgeryCost],
+    ['Dental cost', details.surgeryCost],
     ['Follow-up sessions', details.followUpSessions],
     ['Any other', details.anyOther],
   ];
@@ -161,7 +162,7 @@ export default function SubmissionRecord({ id }) {
       }
     }
     refresh(false);
-    // Keep Skin/Surgery department details in sync without a manual page reload.
+    // Keep Skin/Dental department details in sync without a manual page reload.
     const timer = setInterval(() => { refresh(true); }, 5_000);
     (async () => {
       try {
@@ -274,8 +275,8 @@ export default function SubmissionRecord({ id }) {
     }));
   }, [doctors, linkedVisit, linkedDoctorId]);
 
-  if (!record) return <Spinner label="Opening record" />;
-  const isSurgeryVisit = submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
+  if (!record) return <PageSkeleton />;
+  const isSurgeryVisit = submission.department === 'DENTAL' || submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
   const isSkinVisit = submission.department === 'SKIN' || Boolean(record.skinDetails);
   // Managers/admins can add or update surgery department fields on overview (same staff gate as visit details).
   const canEditSurgeryDetails = Boolean(
@@ -289,7 +290,7 @@ export default function SubmissionRecord({ id }) {
   const skinDisplayFields = skinForm.length
     ? skinForm
     : (record.skinDetails?.fields || []).map((field) => ({ key: field.key, label: field.label, value: field.value || '' }));
-  // Assigned doctors, managers, and admins can view Skin/Surgery department form details.
+  // Assigned doctors, managers, and admins can view Skin/Dental department form details.
   const canViewDepartmentDetails = Boolean(
     capabilities.canViewDepartmentDetails
     || capabilities.canEditOperational
@@ -404,7 +405,7 @@ export default function SubmissionRecord({ id }) {
 
   async function saveSurgeryDetails() {
     try {
-      const body = await api.patch(`/submissions/${id}/surgery-details`, {
+      const body = await api.patch(`/submissions/${id}/dental-details`, {
         anesthesiaType: surgeryForm.anesthesiaType || '',
         diet: surgeryForm.diet || '',
         bloodTestStatus: surgeryForm.bloodTestStatus || '',
@@ -426,7 +427,7 @@ export default function SubmissionRecord({ id }) {
         anyOther: surgery.anyOther || '',
       });
       setRecord((current) => (current ? { ...current, surgeryDetails: surgery } : current));
-      toast.success('Surgery department details saved');
+      toast.success('Dental department details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -526,7 +527,7 @@ export default function SubmissionRecord({ id }) {
                   <div className="rounded-2xl border border-slate-200 p-4">
                     <p className="mb-1 flex items-center gap-2 text-sm font-bold text-ink-900"><Stethoscope size={16} /> Visit details</p>
                     <p className="mb-3 text-sm font-bold text-slate-600">
-                      {submission.department === 'SKIN' ? 'Skin' : submission.department === 'SURGERY' ? 'Surgery' : submission.department}
+                      {submission.department === 'SKIN' ? 'Skin' : submission.department === 'DENTAL' ? 'Dental' : submission.department}
                       {' · '}
                       Current doctor: {submission.doctorName || 'Not assigned'}
                     </p>
@@ -580,14 +581,14 @@ export default function SubmissionRecord({ id }) {
                         <div className="rounded-2xl border border-teal-200 bg-teal-50/60 p-4">
                           <p className="mb-1 text-sm font-bold text-ink-900">Cross-department doctor</p>
                           <p className="mb-3 text-sm font-bold text-slate-600">
-                            Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'} · {linkedVisit.patientCode}
+                            Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Dental'} · {linkedVisit.patientCode}
                             {' · '}
                             Current doctor: {linkedVisit.doctorName || 'Not assigned'}
                           </p>
                           {linkedVisit.submissionId ? (
                             <div className="grid gap-3">
                               <SearchableSelect
-                                label={`${linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'} doctor`}
+                                label={`${linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Dental'} doctor`}
                                 placeholder="Select doctor"
                                 value={linkedDoctorId}
                                 onChange={(value) => setLinkedDoctorId(value ? String(value) : '')}
@@ -681,7 +682,7 @@ export default function SubmissionRecord({ id }) {
                   <p className="text-base font-bold text-slate-600">
                     {canEditSurgeryDetails
                       ? 'If these were not filled at intake, the clinic manager or admin can add or update them here'
-                      : 'Surgery form details for this patient — visible to the assigned doctor and clinic staff'}
+                      : 'Dental form details for this patient — visible to the assigned doctor and clinic staff'}
                   </p>
                 </div>
               </div>
@@ -713,8 +714,8 @@ export default function SubmissionRecord({ id }) {
                       allowCustom
                     />
                     <SearchableSelect
-                      label="Location of surgery"
-                      placeholder="Select location of surgery"
+                      label="Location of procedure"
+                      placeholder="Select location of procedure"
                       value={surgeryForm.locationOfSurgery}
                       onChange={(value) => setSurgeryForm((current) => ({ ...current, locationOfSurgery: value ? String(value) : '' }))}
                       options={locationOptions}
@@ -729,7 +730,7 @@ export default function SubmissionRecord({ id }) {
                       allowCustom
                     />
                     <div>
-                      <Field label="Surgery cost">
+                      <Field label="Dental cost">
                         <TextInput
                           type="number"
                           min="0"
@@ -849,13 +850,13 @@ export default function SubmissionRecord({ id }) {
           ))}
           {linkedVisit && (
             <div className="md:col-span-2 rounded-xl bg-teal-50 px-4 py-3 text-teal-950">
-              <p className="font-bold">Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'} · {linkedVisit.patientCode}</p>
+              <p className="font-bold">Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Dental'} · {linkedVisit.patientCode}</p>
               <p className="mt-1 text-sm font-bold">Doctor: {linkedVisit.doctorName || 'Not assigned'} · {linkedVisit.procedure || 'No procedure'} · {linkedVisit.formDate || '—'}</p>
             </div>
           )}
           {(record.surgeryDetails || isSurgeryVisit) && (
             <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
-              <p className="md:col-span-2 text-sm font-bold text-ink-900">Surgery department details</p>
+              <p className="md:col-span-2 text-sm font-bold text-ink-900">Dental department details</p>
               <p className="md:col-span-2 text-sm text-amber-800">Cost is not a payment — you can enter any amount.</p>
               {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
                 <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
@@ -896,13 +897,13 @@ export default function SubmissionRecord({ id }) {
           )}
           {record.history.length > 1 && (
             <p className="rounded-xl bg-teal-50 px-4 py-3 text-sm font-bold text-teal-900">
-              Same CNIC found in Skin and Surgery — showing both patient IDs in this medical history.
+              Same CNIC found in Skin and Dental — showing both patient IDs in this medical history.
             </p>
           )}
           {record.history.map((group) => (
             <section key={`${group.departmentCode}-${group.patientCode}`} className="card p-5">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-xl font-bold">{group.departmentCode === 'SKIN' ? 'Skin form' : 'Surgery form'} · {group.patientCode}</h2>
+                <h2 className="text-xl font-bold">{group.departmentCode === 'SKIN' ? 'Skin form' : 'Dental form'} · {group.patientCode}</h2>
                 {group.sameCnic && <Badge tone="teal">Same CNIC</Badge>}
               </div>
               <p className="text-base font-bold text-slate-600">{group.patientName}</p>

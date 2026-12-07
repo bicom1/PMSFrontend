@@ -4,7 +4,8 @@ import { useSelector } from 'react-redux';
 import { Download } from 'lucide-react';
 import { api, openProtectedFile } from '../../services/api.js';
 import { errorMessage } from '../../utils/format.js';
-import { Badge, Button, PageHeader, Spinner, statusTone, useToast } from '../../components/common/ui.jsx';
+import { Badge, Button, PageHeader, statusTone, useToast } from '../../components/common/ui.jsx';
+import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 import DocumentPanel from '../../features/documents/DocumentPanel.jsx';
 
 export default function PatientProfilePage({ submissionBase }) {
@@ -50,9 +51,9 @@ export default function PatientProfilePage({ submissionBase }) {
       : [{ id: data.patient.id, patientCode: data.patient.patientCode, departmentCode: data.patient.departmentCode }];
   }, [data]);
 
-  if (!data) return <Spinner />;
+  if (!data) return <PageSkeleton />;
   const patient = data.patient;
-  const label = (code) => (code === 'SKIN' ? 'Skin' : code === 'SURGERY' ? 'Surgery' : code);
+  const label = (code) => (code === 'SKIN' ? 'Skin' : code === 'DENTAL' || code === 'SURGERY' ? 'Dental' : code);
   const canUpload = role === 'ADMIN' || role === 'CLINIC_MANAGER';
 
   return (
@@ -60,7 +61,7 @@ export default function PatientProfilePage({ submissionBase }) {
       <PageHeader
         title={`${patient.patientCode} · ${patient.fullName}`}
         text={appointments.length > 1
-          ? 'This person has Skin and Surgery records. Past appointments from both are listed below.'
+          ? 'This person has Skin and Dental records. Past appointments from both are listed below.'
           : `${label(patient.departmentCode)} record. Past appointments for this patient are listed below.`}
         actions={(
           <Button

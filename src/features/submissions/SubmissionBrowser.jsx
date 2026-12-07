@@ -12,7 +12,7 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
   const departments = useSelector((state) => state.auth.user?.departments || []);
   const departmentOptions = doctorMode && departments.length
     ? departments
-    : [{ code: 'SKIN', name: 'Skin' }, { code: 'SURGERY', name: 'Surgery' }];
+    : [{ code: 'SKIN', name: 'Skin' }, { code: 'DENTAL', name: 'Dental' }];
   const [query, setQuery] = useState({ page: 1, limit: 10, search: '', departmentCode: '', bookingStatus: '', dateFrom: '', dateTo: '', consultationStatus: '' });
   const search = useDebouncedValue(query.search);
   const params = useMemo(() => Object.fromEntries(Object.entries({ ...query, search }).filter(([, value]) => value)), [query, search]);

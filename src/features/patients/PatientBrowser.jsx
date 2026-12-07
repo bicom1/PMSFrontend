@@ -10,7 +10,7 @@ import { Pagination } from '../../components/common/ui.jsx';
 
 function departmentLabel(code) {
   if (code === 'SKIN') return 'Skin';
-  if (code === 'SURGERY') return 'Surgery';
+  if (code === 'DENTAL') return 'Dental';
   return code || '—';
 }
 
@@ -102,7 +102,7 @@ export default function PatientBrowser({ basePath }) {
 
   return (
     <div>
-      <PageHeader title="Patients" text="The same person in Skin and Surgery keeps both IDs. Each row shows the other department form." />
+      <PageHeader title="Patients" text="The same person in Skin and Dental keeps both IDs. Each row shows the other department form." />
       <div className="card mb-4 grid gap-3 p-4 sm:grid-cols-2">
         <TextInput placeholder="Name, phone, or ID" value={query.search} onChange={(event) => setQuery({ ...query, page: 1, search: event.target.value })} />
         <select className="field" value={query.departmentCode} onChange={(event) => setQuery({ ...query, page: 1, departmentCode: event.target.value })}>
@@ -113,7 +113,7 @@ export default function PatientBrowser({ basePath }) {
       </div>
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="card p-4">
-          {list.isPending && <Spinner label="Loading patients" />}
+          {list.isPending && !list.data && <div className="py-4"><div className="h-12 animate-pulse rounded-xl bg-slate-100" /></div>}
           <div className="space-y-3 md:hidden">
             {rows.map((row) => (
               <button key={row.id} type="button" className={`w-full rounded-2xl border border-slate-200 p-4 text-left ${row.unread ? 'bg-rose-50/80' : 'bg-slate-50'}`} onClick={() => openPatient(row)}>
@@ -196,7 +196,7 @@ export default function PatientBrowser({ basePath }) {
               </div>
               <button type="button" className="rounded-lg px-3 py-2 text-base font-bold text-slate-600 hover:bg-slate-100" onClick={() => setSelected(null)}>Close</button>
             </div>
-            {loadingDetail && <div className="mt-6"><Spinner label="Loading patient" /></div>}
+            {loadingDetail && <div className="mt-6 space-y-3">{[1,2,3].map((row) => <div key={row} className="h-10 animate-pulse rounded-xl bg-slate-100" />)}</div>}
             {detail && (
               <div className="mt-6 space-y-5">
                 {(detail.appointments || []).length > 1 && (

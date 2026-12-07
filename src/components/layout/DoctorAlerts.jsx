@@ -76,7 +76,7 @@ export default function DoctorAlerts() {
                   <span className="font-bold">{item.patientName}</span>
                   {!item.readAt && <RecordState unread />}
                 </span>
-                <span className="mt-1 block font-bold">{item.patientCode} · {item.departmentCode === 'SKIN' ? 'Skin' : 'Surgery'}</span>
+                <span className="mt-1 block font-bold">{item.patientCode} · {item.departmentCode === 'SKIN' ? 'Skin' : 'Dental'}</span>
                 <span className="mt-1 block text-sm font-bold text-slate-500">{item.readAt ? 'Opened' : 'Not opened yet'} · {formatWhen(item.createdAt)}</span>
               </button>
             ))}

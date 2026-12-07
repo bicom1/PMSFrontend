@@ -8,5 +8,6 @@ export const store = configureStore({
 export function homeFor(role) {
   if (role === 'ADMIN') return '/admin';
   if (role === 'DOCTOR') return '/doctor';
+  if (role === 'RECEPTIONIST') return '/reception';
   return '/manager';
 }

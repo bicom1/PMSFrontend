@@ -33,7 +33,8 @@ http.interceptors.response.use(
       return http(config);
     } catch (refreshError) {
       setAccessToken(null);
-      if (!window.location.pathname.startsWith('/login')) window.location.assign('/login');
+      const path = window.location.pathname || '';
+      if (!path.startsWith('/login') && !path.startsWith('/q/')) window.location.assign('/login');
       return Promise.reject(refreshError);
     }
   },

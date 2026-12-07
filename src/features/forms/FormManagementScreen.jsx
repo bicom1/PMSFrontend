@@ -5,7 +5,8 @@ import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { errorMessage } from '../../utils/format.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
-import { Button, Field, Modal, PageHeader, Spinner, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
+import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
+import PageSkeleton from '../../components/common/PageSkeleton.jsx';
 
 const SECTION_META = {
   identification: { title: 'Identification', text: 'Patient identity fields used when registering a visit.' },
@@ -51,7 +52,7 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
   const [editor, setEditor] = useState(null);
   const [optionManager, setOptionManager] = useState(null);
 
-  const title = departmentCode === 'SKIN' ? 'Skin department form' : 'Surgery department form';
+  const title = departmentCode === 'SKIN' ? 'Skin department form' : 'Dental department form';
   const activeFields = useMemo(() => fields.filter((item) => item.isActive !== false), [fields]);
   const inactiveFields = useMemo(() => fields.filter((item) => item.isActive === false), [fields]);
 
@@ -66,12 +67,12 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
         api.get('/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
         api.get('/procedures', { departmentCode, active: 'true' }),
         api.get('/directory/doctors', { departmentCode, limit: '100' }),
-        departmentCode === 'SURGERY'
+        departmentCode === 'DENTAL'
           ? Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => api.get('/master-data', { type, active: 'true' })))
           : Promise.resolve([]),
       ]);
       const surgery = {};
-      if (departmentCode === 'SURGERY') {
+      if (departmentCode === 'DENTAL') {
         ['anesthesia', 'diet', 'blood', 'location', 'mri'].forEach((key, index) => { surgery[key] = surgeryLists[index].data || []; });
       }
       setFields(fieldBody.data || []);
@@ -249,9 +250,9 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
     );
   }
 
-  if (loading) return <Spinner label="Loading form" />;
+  if (loading) return <PageSkeleton />;
 
-  const sections = ['identification', 'personal', 'visit', ...(departmentCode === 'SURGERY' || activeFields.some((item) => item.section === 'details') ? ['details'] : [])];
+  const sections = ['identification', 'personal', 'visit', ...(departmentCode === 'DENTAL' || activeFields.some((item) => item.section === 'details') ? ['details'] : [])];
 
   return (
     <div className="space-y-5">

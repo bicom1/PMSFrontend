@@ -1,11 +1,12 @@
 import {
-  AlertTriangle, ClipboardList, FileText, History, LayoutDashboard, LogOut, ScrollText, Settings, Stethoscope,
+  AlertTriangle, ClipboardList, FileText, History, LayoutDashboard, LogOut, QrCode, ScrollText, Settings, Stethoscope,
   UserRound, Users, Building2, ListTree, Database, Shield, BarChart3, UserPlus,
 } from 'lucide-react';
 
 export const managerNav = [
   { to: '/manager', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/manager/patients/new', label: 'New Patient Form', icon: UserPlus },
+  { to: '/manager/qr', label: 'QR Intake', icon: QrCode },
   { to: '/manager/attention', label: 'Forms Need Attention', icon: AlertTriangle },
   { to: '/manager/submissions', label: 'Submitted Forms', icon: ClipboardList },
   { to: '/manager/patients', label: 'Patients', icon: Users, end: true },
@@ -27,11 +28,13 @@ export const doctorNav = [
 export const adminNav = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/admin/patients/new', label: 'New Patient Form', icon: UserPlus },
+  { to: '/admin/qr', label: 'QR Intake', icon: QrCode },
   { to: '/admin/attention', label: 'Forms Need Attention', icon: AlertTriangle },
   { to: '/admin/patients', label: 'Patients', icon: Users, end: true },
   { to: '/admin/submissions', label: 'All Submissions', icon: ClipboardList },
   { to: '/admin/doctors', label: 'Doctors', icon: Stethoscope },
   { to: '/admin/managers', label: 'Clinic Managers', icon: UserRound },
+  { to: '/admin/receptionists', label: 'Receptionists', icon: Users },
   { to: '/admin/users', label: 'Users & Roles', icon: Shield },
   { to: '/admin/departments', label: 'Departments', icon: Building2 },
   { to: '/admin/procedures', label: 'Procedures', icon: ListTree },
@@ -41,5 +44,12 @@ export const adminNav = [
   { to: '/admin/audit', label: 'Audit Logs', icon: History },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
   { to: '/admin/profile', label: 'Profile', icon: FileText },
+  { label: 'Logout', icon: LogOut, action: 'logout' },
+];
+
+export const receptionistNav = [
+  { to: '/reception', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/reception/patients/new', label: 'New Patient Form', icon: UserPlus },
+  { to: '/reception/qr', label: 'QR Intake', icon: QrCode },
   { label: 'Logout', icon: LogOut, action: 'logout' },
 ];
