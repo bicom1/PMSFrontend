@@ -12,6 +12,7 @@ import Login from './pages/auth/Login.jsx';
 import DashboardScreen from './features/dashboard/DashboardScreen.jsx';
 import NewPatient from './pages/manager/NewPatient.jsx';
 import IntakeForm from './features/intake/IntakeForm.jsx';
+import PublicIntakeLayout from './layouts/PublicIntakeLayout.jsx';
 
 const SubmissionBrowser = lazy(() => import('./features/submissions/SubmissionBrowser.jsx'));
 const SubmissionRecord = lazy(() => import('./features/submissions/SubmissionRecord.jsx'));
@@ -37,14 +38,23 @@ function RecordPage() {
 
 function PublicIntakePage() {
   const { department } = useParams();
-  const code = String(department || '').toLowerCase() === 'skin' ? 'SKIN' : 'DENTAL';
-  return <IntakeForm departmentCode={code} publicMode />;
+  const raw = String(department || '').toLowerCase();
+  const code = raw === 'skin' ? 'SKIN' : 'DENTAL';
+  return (
+    <PublicIntakeLayout>
+      <IntakeForm departmentCode={code} publicMode />
+    </PublicIntakeLayout>
+  );
 }
 
 export default function App() {
   const dispatch = useDispatch();
   const { status, user } = useSelector((state) => state.auth);
-  useEffect(() => { dispatch(bootstrapAuth()); }, [dispatch]);
+  useEffect(() => {
+    // Public QR pages must not wait on auth refresh.
+    if (window.location.pathname.startsWith('/q/')) return;
+    dispatch(bootstrapAuth());
+  }, [dispatch]);
 
   return (
     <Suspense fallback={null}>

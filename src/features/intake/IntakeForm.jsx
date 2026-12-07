@@ -124,6 +124,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const [customValues, setCustomValues] = useState({});
   const [conflictOpen, setConflictOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submittedCode, setSubmittedCode] = useState('');
 
   const activeFields = useMemo(() => (formFields || []).filter((field) => field.isActive !== false), [formFields]);
   const schema = useMemo(() => buildSchema(activeFields), [activeFields]);
@@ -410,9 +411,34 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       queryClient.invalidateQueries({ queryKey: ['submissions'] });
       queryClient.invalidateQueries({ queryKey: ['alerts'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      const chooser = publicMode
-        ? `/q/${departmentCode === 'SKIN' ? 'skin' : 'dental'}`
-        : location.pathname.startsWith('/admin/')
+      if (publicMode) {
+        setSubmittedCode(body.data.patient.patientCode);
+        form.reset({
+          formDate: clinicToday(),
+          gender: '',
+          policyAcknowledged: false,
+          nationality: form.getValues('nationality') || '',
+          occupation: '',
+          city: '',
+          referredBy: '',
+          doctorId: '',
+          procedureId: '',
+          weightKg: '',
+          heightCm: '',
+          followUpSessions: '',
+          dateOfBirth: '',
+          address: '',
+          fullName: '',
+          contactNumber: '',
+          cnic: '',
+        });
+        setIdentity(null);
+        setMode('new');
+        setExistingId('');
+        setCustomValues({});
+        return;
+      }
+      const chooser = location.pathname.startsWith('/admin/')
         ? '/admin/patients/new'
         : location.pathname.startsWith('/reception/')
           ? '/reception/patients/new'
@@ -440,9 +466,11 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           queryClient.invalidateQueries({ queryKey: ['alerts'] });
           queryClient.invalidateQueries({ queryKey: ['dashboard'] });
           queryClient.invalidateQueries({ queryKey: ['patients'] });
-          const chooser = publicMode
-            ? `/q/${departmentCode === 'SKIN' ? 'skin' : 'dental'}`
-            : location.pathname.startsWith('/admin/')
+          if (publicMode) {
+            setSubmittedCode(body.data.patient.patientCode);
+            return;
+          }
+          const chooser = location.pathname.startsWith('/admin/')
             ? '/admin/patients/new'
             : location.pathname.startsWith('/reception/')
               ? '/reception/patients/new'
@@ -609,11 +637,32 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     );
   }
 
-  const sections = ['identification', 'personal', 'visit', 'details'].filter((section) => activeFields.some((field) => field.section === section));
+  const sections = ['identification', 'personal', 'visit', 'details']
+    .filter((section) => !(publicMode && section === 'visit'))
+    .filter((section) => activeFields.some((field) => field.section === section));
+
+  if (publicMode && submittedCode) {
+    return (
+      <div className="mx-auto max-w-xl space-y-5">
+        <PageHeader title="Registration complete" text={`${departmentLabel(departmentCode)} patient form submitted.`} />
+        <div className="card space-y-4 p-6 text-center">
+          <p className="text-base font-bold text-slate-600">Patient ID</p>
+          <p className="text-3xl font-bold text-ink-900">{submittedCode}</p>
+          <p className="text-sm font-bold text-slate-600">Please keep this ID for the clinic desk.</p>
+          <Button className="w-full" onClick={() => setSubmittedCode('')}>Register another patient</Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-      <PageHeader title={`${departmentLabel(departmentCode)} department form`} text="Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department." />
+    <form onSubmit={handleSubmit(onSubmit)} className={`space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
+      <PageHeader
+        title={`${departmentLabel(departmentCode)} department form`}
+        text={publicMode
+          ? 'Fill your details. The clinic receives this form in real time.'
+          : 'Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department.'}
+      />
 
       {sections.map((section) => (
         <section key={section} className={`card gap-4 p-4 sm:p-5 ${section === 'identification' || section === 'details' ? 'space-y-4' : 'grid sm:grid-cols-2'}`}>
@@ -666,7 +715,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       </section>
 
       <div className="flex sm:justify-end">
-        <Button type="submit" className="w-full sm:w-auto" disabled={submitting || loading || !activeFields.length}>
+        <Button type="submit" className="w-full sm:w-auto" disabled={submitting || !policy}>
           <Send size={18} />{submitting ? 'Saving…' : 'Submit form'}
         </Button>
       </div>

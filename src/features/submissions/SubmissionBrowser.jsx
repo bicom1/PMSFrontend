@@ -69,7 +69,6 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
       </div>
       <div className="card p-4">
         <DataTable
-          loading={list.isPending && !result}
           rows={result?.items || []}
           rowKey={(row) => row.id}
           onRow={(row) => navigate(`${basePath}/${row.id}`)}

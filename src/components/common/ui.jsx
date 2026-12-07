@@ -114,13 +114,8 @@ export function Modal({ open, title, children, onClose }) {
   );
 }
 
-export function Spinner({ label = 'Loading' }) {
-  return (
-    <div className="flex items-center gap-3 text-base font-bold text-slate-500" role="status">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-teal-200 border-t-brand-600" />
-      {label}
-    </div>
-  );
+export function Spinner() {
+  return null;
 }
 
 export function EmptyState({ title, text }) {
@@ -173,9 +168,5 @@ export function StatCard({ label, value, hint, icon: Icon, className = '' }) {
 }
 
 export function SkeletonRows() {
-  return (
-    <div className="space-y-3">
-      {Array.from({ length: 5 }).map((_, index) => <div key={index} className="h-12 animate-pulse rounded-xl bg-slate-100" />)}
-    </div>
-  );
+  return null;
 }

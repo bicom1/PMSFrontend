@@ -201,11 +201,10 @@ export default function DocumentPanel({ documents = [], visits = [], canUpload =
               <button type="button" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 hover:text-ink-900" onClick={closePreview} aria-label="Close document"><X size={22} /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-auto bg-slate-100">
-              {preview.loading && <p className="p-6 text-base font-bold text-slate-600">Opening document…</p>}
-              {!preview.loading && preview.type?.startsWith('image/') && <img src={preview.url} alt={preview.name} className="mx-auto max-h-full max-w-full object-contain" />}
-              {!preview.loading && preview.type === 'application/pdf' && <iframe title={preview.name} src={preview.url} className="h-full min-h-[70vh] w-full border-0 bg-white" />}
-              {!preview.loading && preview.type !== 'application/pdf' && (preview.type?.startsWith('text/') || preview.type === 'application/json') && <iframe title={preview.name} src={preview.url} sandbox="" className="h-full min-h-[70vh] w-full border-0 bg-white" />}
-              {!preview.loading && preview.url && !preview.type?.startsWith('image/') && preview.type !== 'application/pdf' && !preview.type?.startsWith('text/') && preview.type !== 'application/json' && (
+              {preview.url && preview.type?.startsWith('image/') && <img src={preview.url} alt={preview.name} className="mx-auto max-h-full max-w-full object-contain" />}
+              {preview.url && preview.type === 'application/pdf' && <iframe title={preview.name} src={preview.url} className="h-full min-h-[70vh] w-full border-0 bg-white" />}
+              {preview.url && preview.type !== 'application/pdf' && (preview.type?.startsWith('text/') || preview.type === 'application/json') && <iframe title={preview.name} src={preview.url} sandbox="" className="h-full min-h-[70vh] w-full border-0 bg-white" />}
+              {preview.url && !preview.type?.startsWith('image/') && preview.type !== 'application/pdf' && !preview.type?.startsWith('text/') && preview.type !== 'application/json' && (
                 <div className="mx-auto max-w-md px-6 py-16 text-center">
                   <FileText className="mx-auto text-slate-300" size={40} />
                   <p className="mt-3 text-lg font-bold text-ink-900">This file opens with Download</p>

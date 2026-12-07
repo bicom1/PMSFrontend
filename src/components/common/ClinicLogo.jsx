@@ -3,9 +3,5 @@ export default function ClinicLogo({ className = 'h-28 w-28' }) {
 }
 
 export function BootScreen() {
-  return (
-    <div className="grid min-h-screen place-items-center bg-ink-950">
-      <ClinicLogo className="h-40 w-40" />
-    </div>
-  );
+  return null;
 }

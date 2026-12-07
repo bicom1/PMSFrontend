@@ -1,18 +1,40 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import { Html5Qrcode } from 'html5-qrcode';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Camera, QrCode, ScanFace, Smile } from 'lucide-react';
 import { Button, PageHeader, useToast } from '../../components/common/ui.jsx';
 import { errorMessage } from '../../utils/format.js';
 
+function publicPath(departmentCode) {
+  return `/q/${String(departmentCode).toLowerCase()}`;
+}
+
 function publicUrl(departmentCode) {
-  const origin = window.location.origin;
-  return `${origin}/q/${String(departmentCode).toLowerCase()}`;
+  return `${window.location.origin}${publicPath(departmentCode)}`;
+}
+
+function resolveScanTarget(decoded) {
+  const text = String(decoded || '').trim();
+  if (!text) return '';
+  const lower = text.toLowerCase();
+  if (lower.includes('/q/skin') || lower.endsWith('/skin')) return '/q/skin';
+  if (lower.includes('/q/dental') || lower.includes('/q/surgery') || lower.endsWith('/dental') || lower.endsWith('/surgery')) {
+    return '/q/dental';
+  }
+  try {
+    const url = new URL(text, window.location.origin);
+    if (url.pathname.startsWith('/q/')) return `${url.pathname}${url.search}`;
+  } catch {
+    // ignore
+  }
+  if (text.startsWith('/q/')) return text;
+  return '';
 }
 
 function QrCard({ code, title, prefix, icon: Icon }) {
   const [dataUrl, setDataUrl] = useState('');
+  const path = useMemo(() => publicPath(code), [code]);
   const url = useMemo(() => publicUrl(code), [code]);
 
   useEffect(() => {
@@ -31,15 +53,18 @@ function QrCard({ code, title, prefix, icon: Icon }) {
         <h2 className="mt-1 text-2xl font-bold text-ink-900">{title}</h2>
         <p className="mt-2 text-sm font-bold text-slate-600">Patients scan this code to open the live {title.toLowerCase()} form.</p>
       </div>
-      {dataUrl ? <img src={dataUrl} alt={`${title} QR code`} className="h-56 w-56 rounded-xl border border-slate-200 bg-white p-2" /> : <div className="h-56 w-56 rounded-xl border border-slate-200 bg-white" />}
+      {dataUrl
+        ? <img src={dataUrl} alt={`${title} QR code`} className="h-56 w-56 rounded-xl border border-slate-200 bg-white p-2" />
+        : <div className="h-56 w-56 rounded-xl border border-slate-200 bg-white" />}
       <a href={url} className="break-all text-sm font-bold text-brand-700 underline" target="_blank" rel="noreferrer">{url}</a>
-      <Link to={url} className="text-sm font-bold text-slate-600">Open form</Link>
+      <Link to={path} className="text-sm font-bold text-slate-600">Open form</Link>
     </div>
   );
 }
 
 export default function QrIntakeScreen() {
   const toast = useToast();
+  const navigate = useNavigate();
   const [scanning, setScanning] = useState(false);
   const scannerRef = useRef(null);
   const regionId = 'qr-intake-scanner';
@@ -55,29 +80,27 @@ export default function QrIntakeScreen() {
   async function startScanner() {
     try {
       setScanning(true);
+      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
       const scanner = new Html5Qrcode(regionId);
       scannerRef.current = scanner;
       await scanner.start(
         { facingMode: 'environment' },
-        { fps: 8, qrbox: { width: 240, height: 240 } },
-        (decoded) => {
-          const text = String(decoded || '').trim();
-          if (!text) return;
-          scanner.stop().catch(() => {});
+        { fps: 10, qrbox: { width: 240, height: 240 } },
+        async (decoded) => {
+          const target = resolveScanTarget(decoded);
+          if (!target) {
+            toast.error('Unrecognized QR code');
+            return;
+          }
+          try {
+            await scanner.stop();
+            await scanner.clear();
+          } catch {
+            // ignore
+          }
+          scannerRef.current = null;
           setScanning(false);
-          if (text.includes('/q/skin') || text.endsWith('/skin')) {
-            window.location.assign('/q/skin');
-            return;
-          }
-          if (text.includes('/q/dental') || text.includes('/q/dental') || text.endsWith('/dental')) {
-            window.location.assign('/q/dental');
-            return;
-          }
-          if (text.startsWith('http')) {
-            window.location.assign(text);
-            return;
-          }
-          toast.error('Unrecognized QR code');
+          navigate(target);
         },
         () => {},
       );
