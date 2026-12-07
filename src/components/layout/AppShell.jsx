@@ -6,7 +6,7 @@ import ClinicLogo from '../common/ClinicLogo.jsx';
 import { useDispatch, useSelector } from 'react-redux';
 import { api } from '../../services/api.js';
 import { clearSession } from '../../store/authSlice.js';
-import { prefetchApi } from '../../services/query.js';
+import { prefetchApi, prefetchIntake } from '../../services/query.js';
 
 function prefetchDestination(to, role) {
   if (!to) return;
@@ -28,6 +28,8 @@ function prefetchDestination(to, role) {
   if (to.includes('/patients/new')) {
     import('../../pages/manager/NewPatient.jsx');
     import('../../features/intake/IntakeForm.jsx');
+    prefetchIntake('SKIN');
+    prefetchIntake('DENTAL');
   }
   if (to.includes('/qr')) import('../../features/qr/QrIntakeScreen.jsx');
   if (to.includes('/form-management')) {

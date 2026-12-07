@@ -212,10 +212,49 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           queryFn: () => api.get(url, params),
           staleTime: 10 * 60_000,
         });
+        const applyStaffBundle = ({
+          formFields: nextFields,
+          policyBody,
+          occupationBody,
+          nationalityBody,
+          cityBody,
+          referralBody,
+          procedureBody,
+          doctorList,
+          surgery,
+        }) => {
+          setFormFields(nextFields || []);
+          setCatalog({
+            occupations: occupationBody.data,
+            nationalities: nationalityBody.data,
+            cities: cityBody.data,
+            referrals: referralBody.data,
+            surgery,
+            GENDER: genders,
+            WEIGHT: weights,
+            HEIGHT: heights,
+            FOLLOW_UP: followUpOptions,
+            NATIONALITY: nationalityBody.data,
+            OCCUPATION: occupationBody.data,
+            CITY: cityBody.data,
+            REFERRAL_SOURCE: referralBody.data,
+            ANESTHESIA_TYPE: surgery.anesthesia || [],
+            DIET: surgery.diet || [],
+            BLOOD_TEST_STATUS: surgery.blood || [],
+            SURGERY_LOCATION: surgery.location || [],
+            MRI_STATUS: surgery.mri || [],
+          });
+          setDoctors(doctorList);
+          setProcedures(procedureBody.data);
+          setPolicy(policyBody.data);
+          const pakistan = (nationalityBody.data || []).find((item) => item.value === 'pakistan');
+          if (pakistan) setValue('nationality', pakistan.value);
+        };
+
         const [departments, policyBody, fieldBody, occupationBody, nationalityBody, cityBody, referralBody] = await Promise.all([
           cached(['departments', 'active'], '/departments', { active: 'true' }),
           cached(['policy', 'current', departmentCode], '/policy/current', { departmentCode }),
-          api.get('/form-fields', { departmentCode, active: 'true' }),
+          cached(['form-fields', departmentCode, 'active'], '/form-fields', { departmentCode, active: 'true' }),
           cached(['master-data', 'OCCUPATION'], '/master-data', { type: 'OCCUPATION', active: 'true' }),
           cached(['master-data', 'NATIONALITY'], '/master-data', { type: 'NATIONALITY', active: 'true' }),
           cached(['master-data', 'CITY'], '/master-data', { type: 'CITY', active: 'true' }),
@@ -225,7 +264,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         if (!department) throw new Error('Department was not found');
         const departmentId = String(department._id || department.id);
         const [doctorBody, procedureBody, surgeryLists] = await Promise.all([
-          api.get('/directory/doctors', { departmentCode, limit: '100' }),
+          cached(['directory-doctors', departmentCode], '/directory/doctors', { departmentCode, limit: '100' }),
           cached(['procedures', departmentCode], '/procedures', { departmentCode, active: 'true' }),
           isDentalDepartment(departmentCode)
             ? Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => cached(['master-data', type], '/master-data', { type, active: 'true' })))
@@ -234,39 +273,24 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         if (!active) return;
         let doctorList = (doctorBody.data || []).filter((doctor) => (doctor.departments || []).some((item) => String(item.id || item._id) === departmentId || item.code === departmentCode));
         if (!doctorList.length) {
-          const allDoctors = await api.get('/directory/doctors', { limit: '100' });
+          const allDoctors = await cached(['directory-doctors', 'all'], '/directory/doctors', { limit: '100' });
           doctorList = (allDoctors.data || []).filter((doctor) => (doctor.departments || []).some((item) => String(item.id || item._id) === departmentId || item.code === departmentCode));
         }
         const surgery = {};
         if (isDentalDepartment(departmentCode)) {
           ['anesthesia', 'diet', 'blood', 'location', 'mri'].forEach((key, index) => { surgery[key] = surgeryLists[index].data; });
         }
-        setFormFields(fieldBody.data || []);
-        setCatalog({
-          occupations: occupationBody.data,
-          nationalities: nationalityBody.data,
-          cities: cityBody.data,
-          referrals: referralBody.data,
+        applyStaffBundle({
+          formFields: fieldBody.data || [],
+          policyBody,
+          occupationBody,
+          nationalityBody,
+          cityBody,
+          referralBody,
+          procedureBody,
+          doctorList,
           surgery,
-          GENDER: genders,
-          WEIGHT: weights,
-          HEIGHT: heights,
-          FOLLOW_UP: followUpOptions,
-          NATIONALITY: nationalityBody.data,
-          OCCUPATION: occupationBody.data,
-          CITY: cityBody.data,
-          REFERRAL_SOURCE: referralBody.data,
-          ANESTHESIA_TYPE: surgery.anesthesia || [],
-          DIET: surgery.diet || [],
-          BLOOD_TEST_STATUS: surgery.blood || [],
-          SURGERY_LOCATION: surgery.location || [],
-          MRI_STATUS: surgery.mri || [],
         });
-        setDoctors(doctorList);
-        setProcedures(procedureBody.data);
-        setPolicy(policyBody.data);
-        const pakistan = nationalityBody.data.find((item) => item.value === 'pakistan');
-        if (pakistan) setValue('nationality', pakistan.value);
         }
       } catch (error) {
         toast.error(errorMessage(error));
@@ -663,6 +687,17 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           <p className="text-sm font-bold text-slate-600">Please keep this ID for the clinic desk.</p>
           <Button className="w-full" onClick={() => setSubmittedCode('')}>Register another patient</Button>
         </div>
+      </div>
+    );
+  }
+
+  // Wait until fields + policy are ready so we never flash header/policy alone.
+  if (loading) return null;
+  if (!activeFields.length || !policy) {
+    return (
+      <div className="card space-y-3 p-5">
+        <p className="text-base font-bold text-slate-700">The form could not be loaded. Check your connection and try again.</p>
+        <Button type="button" onClick={() => window.location.reload()}>Reload form</Button>
       </div>
     );
   }

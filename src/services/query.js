@@ -69,6 +69,29 @@ export function prefetchApi(queryKey, url, params) {
   });
 }
 
+/** Warm intake catalogs so Skin/Dental forms open fully populated. */
+export function prefetchIntake(departmentCode) {
+  const code = String(departmentCode || '').toUpperCase();
+  if (!code) return Promise.resolve();
+  const jobs = [
+    prefetchApi(['departments', 'active'], '/departments', { active: 'true' }),
+    prefetchApi(['policy', 'current', code], '/policy/current', { departmentCode: code }),
+    prefetchApi(['form-fields', code, 'active'], '/form-fields', { departmentCode: code, active: 'true' }),
+    prefetchApi(['master-data', 'OCCUPATION'], '/master-data', { type: 'OCCUPATION', active: 'true' }),
+    prefetchApi(['master-data', 'NATIONALITY'], '/master-data', { type: 'NATIONALITY', active: 'true' }),
+    prefetchApi(['master-data', 'CITY'], '/master-data', { type: 'CITY', active: 'true' }),
+    prefetchApi(['master-data', 'REFERRAL_SOURCE'], '/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
+    prefetchApi(['procedures', code], '/procedures', { departmentCode: code, active: 'true' }),
+    prefetchApi(['directory-doctors', code], '/directory/doctors', { departmentCode: code, limit: '100' }),
+  ];
+  if (code === 'DENTAL') {
+    ['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].forEach((type) => {
+      jobs.push(prefetchApi(['master-data', type], '/master-data', { type, active: 'true' }));
+    });
+  }
+  return Promise.allSettled(jobs);
+}
+
 export function readSessionCache(key) {
   try {
     const raw = sessionStorage.getItem(key);
