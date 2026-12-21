@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Building2, KeyRound, Mail, Phone, Shield, User } from 'lucide-react';
+import { Building2, KeyRound, Mail, Shield, User } from 'lucide-react';
 import { useDispatch, useSelector } from 'react-redux';
 import { api } from '../../services/api.js';
 import { clearSession } from '../../store/authSlice.js';
@@ -31,7 +31,6 @@ export default function ProfilePage() {
       <section className="card space-y-3 p-5 text-base">
         <p className="flex items-center gap-2"><User size={16} className="text-slate-400" /><span className="text-slate-400">Name</span> · {user.fullName}</p>
         <p className="flex items-center gap-2"><Mail size={16} className="text-slate-400" /><span className="text-slate-400">Email</span> · {user.email || '—'}</p>
-        <p className="flex items-center gap-2"><Phone size={16} className="text-slate-400" /><span className="text-slate-400">Contact number</span> · {user.phone || '—'}</p>
         <p className="flex items-center gap-2"><Shield size={16} className="text-slate-400" /><span className="text-slate-400">Role</span> · {roleLabel(user.role)}</p>
         <p className="flex items-center gap-2"><Building2 size={16} className="text-slate-400" /><span className="text-slate-400">Departments</span> · {user.departments?.map((item) => item.name).join(', ') || '—'}</p>
       </section>

@@ -31,13 +31,11 @@ export function UserAdmin({ role, title }) {
   const [editing, setEditing] = useState(null);
   const departmentQuery = useApiQuery(['departments'], '/departments', undefined, { staleTime: 5 * 60_000 });
   const departments = departmentQuery.data?.data || [];
-  const [form, setForm] = useState({ username: '', password: '', fullName: '', email: '', phone: '', role: role || 'ADMIN', departments: [] });
+  const [form, setForm] = useState({ username: '', password: '', fullName: '', email: '', role: role || 'ADMIN', departments: [] });
   const [fieldErrors, setFieldErrors] = useState({});
   const accountRole = role || form.role;
   const isReceptionist = accountRole === 'RECEPTIONIST';
-  const usesContactForm = accountRole === 'ADMIN' || accountRole === 'DOCTOR' || accountRole === 'CLINIC_MANAGER' || isReceptionist;
   const isDoctor = accountRole === 'DOCTOR';
-  const requirePhone = usesContactForm && !isReceptionist;
 
   function refreshDoctorLists() {
     queryClient.invalidateQueries({ queryKey: ['directory-doctors'] });
@@ -48,13 +46,8 @@ export function UserAdmin({ role, title }) {
     event.preventDefault();
     const nextErrors = {};
     if (form.fullName.trim().length < 2) nextErrors.fullName = 'Name must be at least 2 characters';
-    if (usesContactForm) {
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = 'Enter a valid email';
-      if (requirePhone && !/^[0-9+\-\s()]{7,20}$/.test(form.phone.trim())) nextErrors.phone = 'Enter a valid contact number';
-      if (isDoctor && !form.departments.length) nextErrors.departments = 'Select Skin, Dental, or both';
-    } else if (!/^[a-zA-Z0-9._]{3,30}$/.test(form.username.trim())) {
-      nextErrors.username = 'Username must be 3-30 letters, numbers, dots, or underscores';
-    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) nextErrors.email = 'Enter a valid email';
+    if (isDoctor && !form.departments.length) nextErrors.departments = 'Select Skin, Dental, or both';
     if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,64}$/.test(form.password)) {
       nextErrors.password = 'Password must be 8-64 characters and include an uppercase letter, a lowercase letter, and a number';
     }
@@ -66,12 +59,10 @@ export function UserAdmin({ role, title }) {
         password: form.password,
         role: accountRole,
         departments: isDoctor ? form.departments : [],
-        ...(usesContactForm
-          ? { email: form.email.trim(), ...(requirePhone ? { phone: form.phone.trim() } : {}) }
-          : { username: form.username.trim() }),
+        email: form.email.trim(),
       });
       toast.success(isReceptionist ? 'Receptionist created' : 'Account created');
-      setForm({ username: '', password: '', fullName: '', email: '', phone: '', role: role || 'ADMIN', departments: [] });
+      setForm({ username: '', password: '', fullName: '', email: '', role: role || 'ADMIN', departments: [] });
       setFieldErrors({});
       setOpen(false);
       reload();
@@ -85,7 +76,6 @@ export function UserAdmin({ role, title }) {
       await api.patch(`/users/${editing.id}`, {
         fullName: editing.fullName.trim(),
         email: editing.email.trim(),
-        phone: editing.phone.trim(),
         ...(editing.role === 'DOCTOR' ? { departments: editing.departments } : {}),
       });
       toast.success('Account updated');
@@ -126,14 +116,7 @@ export function UserAdmin({ role, title }) {
           rowKey={(row) => row.id}
           columns={[
             { key: 'fullName', header: 'Name' },
-            ...(isReceptionist
-              ? [{ key: 'email', header: 'Email', render: (row) => row.email || '—' }]
-              : usesContactForm || !role
-                ? [
-                  { key: 'email', header: 'Email', render: (row) => row.email || '—' },
-                  { key: 'phone', header: 'Contact number', render: (row) => row.phone || '—' },
-                ]
-                : [{ key: 'username', header: 'Username' }]),
+            { key: 'email', header: 'Email', render: (row) => row.email || '—' },
             ...(!isReceptionist ? [{ key: 'role', header: 'Role', render: (row) => roleLabel(row.role) }] : []),
             ...(role === 'CLINIC_MANAGER' || isReceptionist ? [] : [{ key: 'departments', header: 'Departments', render: (row) => row.departments.map((item) => item.code).join(', ') || '—' }]),
             { key: 'isActive', header: 'Status', render: (row) => <Badge tone={row.isActive ? 'green' : 'rose'}>{row.isActive ? 'Active' : 'Inactive'}</Badge> },
@@ -143,7 +126,6 @@ export function UserAdmin({ role, title }) {
                   id: row.id,
                   fullName: row.fullName || '',
                   email: row.email || '',
-                  phone: row.phone || '',
                   role: row.role,
                   departments: (row.departments || []).map((item) => String(item.id)),
                 })}>Edit</Button>
@@ -169,23 +151,8 @@ export function UserAdmin({ role, title }) {
       <Modal open={open} title={modalTitle} onClose={() => setOpen(false)}>
         <form className="space-y-3" onSubmit={create}>
           <Field label="Name" error={fieldErrors.fullName}><TextInput value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required /></Field>
-          {isReceptionist ? (
-            <>
-              <Field label="Email" error={fieldErrors.email}><TextInput type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
-              <PasswordField id="new-account-password" label="Password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} autoComplete="new-password" error={fieldErrors.password} />
-            </>
-          ) : usesContactForm ? (
-            <>
-              <Field label="Email" error={fieldErrors.email}><TextInput type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
-              <Field label="Contact number" error={fieldErrors.phone}><TextInput value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} inputMode="tel" required /></Field>
-              <PasswordField id="new-account-password" label="Password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} autoComplete="new-password" error={fieldErrors.password} />
-            </>
-          ) : (
-            <>
-              <Field label="Username" error={fieldErrors.username}><TextInput value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} required /></Field>
-              <PasswordField id="new-account-password" label="Password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} autoComplete="new-password" error={fieldErrors.password} />
-            </>
-          )}
+          <Field label="Email" error={fieldErrors.email}><TextInput type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></Field>
+          <PasswordField id="new-account-password" label="Password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} autoComplete="new-password" error={fieldErrors.password} />
           {!role && (
             <Field label="Role">
               <select className="field" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value })}>
@@ -218,9 +185,6 @@ export function UserAdmin({ role, title }) {
           <form className="space-y-3" onSubmit={saveEdit}>
             <Field label="Name"><TextInput value={editing.fullName} onChange={(event) => setEditing({ ...editing, fullName: event.target.value })} required /></Field>
             <Field label="Email"><TextInput type="email" value={editing.email} onChange={(event) => setEditing({ ...editing, email: event.target.value })} /></Field>
-            {editing.role !== 'RECEPTIONIST' && (
-              <Field label="Contact number"><TextInput value={editing.phone} onChange={(event) => setEditing({ ...editing, phone: event.target.value })} inputMode="tel" /></Field>
-            )}
             {editing.role === 'DOCTOR' && (
               <div className="space-y-2 text-sm">
                 {departments.map((department) => {
