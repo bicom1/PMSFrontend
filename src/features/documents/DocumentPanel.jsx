@@ -154,7 +154,7 @@ export default function DocumentPanel({ documents = [], visits = [], canUpload =
             <TextInput value={note} maxLength={240} placeholder="Example: CBC from the referring clinic" onChange={(event) => setNote(event.target.value)} />
           </Field>
           <div className="flex items-end">
-            <Button disabled={uploading || !targetId} onClick={() => fileInput.current?.click()}><Upload size={18} /> {uploading ? 'Uploading…' : 'Choose files'}</Button>
+            <Button disabled={uploading || !targetId} onClick={() => fileInput.current?.click()}><Upload size={18} /> Choose files</Button>
             <input ref={fileInput} className="hidden" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.xls,.xlsx,.txt,.csv" onChange={(event) => uploadSelected(event.target.files)} />
           </div>
           <p className="text-sm font-bold text-slate-500 sm:col-span-2">PDF, images, Word, Excel, and text. Up to 10 files, 10 MB each.</p>

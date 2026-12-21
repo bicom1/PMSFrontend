@@ -1,45 +1,50 @@
 import { createAsyncThunk, createSlice } from '@reduxjs/toolkit';
 import { api } from '../services/api.js';
-import { setAccessToken } from '../services/token.js';
+import { clearPersistedSession, persistSession, readPersistedSession, setAccessToken } from '../services/token.js';
 
 export const bootstrapAuth = createAsyncThunk('auth/bootstrap', async () => {
   const body = await api.post('/auth/refresh');
   return body.data;
 });
 
+const persisted = readPersistedSession();
+if (persisted?.accessToken) setAccessToken(persisted.accessToken);
+
 const authSlice = createSlice({
   name: 'auth',
-  initialState: { user: null, accessToken: null, status: 'idle' },
+  initialState: persisted
+    ? { user: persisted.user, accessToken: persisted.accessToken, status: 'authenticated' }
+    : { user: null, accessToken: null, status: 'idle' },
   reducers: {
     setSession(state, action) {
       state.user = action.payload.user;
       state.accessToken = action.payload.accessToken;
       state.status = 'authenticated';
-      setAccessToken(action.payload.accessToken);
+      persistSession(action.payload.user, action.payload.accessToken);
     },
     clearSession(state) {
       state.user = null;
       state.accessToken = null;
       state.status = 'anonymous';
-      setAccessToken(null);
+      clearPersistedSession();
     },
   },
   extraReducers: (builder) => {
     builder
       .addCase(bootstrapAuth.pending, (state) => {
-        state.status = 'loading';
+        if (state.status !== 'authenticated') state.status = 'loading';
       })
       .addCase(bootstrapAuth.fulfilled, (state, action) => {
         state.user = action.payload.user;
         state.accessToken = action.payload.accessToken;
         state.status = 'authenticated';
-        setAccessToken(action.payload.accessToken);
+        persistSession(action.payload.user, action.payload.accessToken);
       })
       .addCase(bootstrapAuth.rejected, (state) => {
         state.user = null;
         state.accessToken = null;
         state.status = 'anonymous';
-        setAccessToken(null);
+        clearPersistedSession();
       });
   },
 });

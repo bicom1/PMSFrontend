@@ -207,11 +207,8 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           writeSessionCache(cacheKey, data);
           applyPublicBundle(data);
         } else {
-        const cached = (key, url, params) => queryClient.fetchQuery({
-          queryKey: key,
-          queryFn: () => api.get(url, params),
-          staleTime: 10 * 60_000,
-        });
+        const cacheKey = `staff-intake:${departmentCode}`;
+        const cachedBundle = readSessionCache(cacheKey);
         const applyStaffBundle = ({
           formFields: nextFields,
           policyBody,
@@ -250,8 +247,20 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           const pakistan = (nationalityBody.data || []).find((item) => item.value === 'pakistan');
           if (pakistan) setValue('nationality', pakistan.value);
         };
+        if (cachedBundle) {
+          applyStaffBundle(cachedBundle);
+          if (active) setLoading(false);
+        }
 
-        const [departments, policyBody, fieldBody, occupationBody, nationalityBody, cityBody, referralBody] = await Promise.all([
+        const cached = (key, url, params) => queryClient.fetchQuery({
+          queryKey: key,
+          queryFn: () => api.get(url, params),
+          staleTime: 10 * 60_000,
+        });
+        const dentalTypes = isDentalDepartment(departmentCode)
+          ? ['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS']
+          : [];
+        const [departments, policyBody, fieldBody, occupationBody, nationalityBody, cityBody, referralBody, doctorBody, procedureBody, ...surgeryLists] = await Promise.all([
           cached(['departments', 'active'], '/departments', { active: 'true' }),
           cached(['policy', 'current', departmentCode], '/policy/current', { departmentCode }),
           cached(['form-fields', departmentCode, 'active'], '/form-fields', { departmentCode, active: 'true' }),
@@ -259,17 +268,13 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           cached(['master-data', 'NATIONALITY'], '/master-data', { type: 'NATIONALITY', active: 'true' }),
           cached(['master-data', 'CITY'], '/master-data', { type: 'CITY', active: 'true' }),
           cached(['master-data', 'REFERRAL_SOURCE'], '/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
+          cached(['directory-doctors', departmentCode], '/directory/doctors', { departmentCode, limit: '100' }),
+          cached(['procedures', departmentCode], '/procedures', { departmentCode, active: 'true' }),
+          ...dentalTypes.map((type) => cached(['master-data', type], '/master-data', { type, active: 'true' })),
         ]);
         const department = departments.data.find((item) => item.code === departmentCode);
         if (!department) throw new Error('Department was not found');
         const departmentId = String(department._id || department.id);
-        const [doctorBody, procedureBody, surgeryLists] = await Promise.all([
-          cached(['directory-doctors', departmentCode], '/directory/doctors', { departmentCode, limit: '100' }),
-          cached(['procedures', departmentCode], '/procedures', { departmentCode, active: 'true' }),
-          isDentalDepartment(departmentCode)
-            ? Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => cached(['master-data', type], '/master-data', { type, active: 'true' })))
-            : Promise.resolve([]),
-        ]);
         if (!active) return;
         let doctorList = (doctorBody.data || []).filter((doctor) => (doctor.departments || []).some((item) => String(item.id || item._id) === departmentId || item.code === departmentCode));
         if (!doctorList.length) {
@@ -278,9 +283,9 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         }
         const surgery = {};
         if (isDentalDepartment(departmentCode)) {
-          ['anesthesia', 'diet', 'blood', 'location', 'mri'].forEach((key, index) => { surgery[key] = surgeryLists[index].data; });
+          ['anesthesia', 'diet', 'blood', 'location', 'mri'].forEach((key, index) => { surgery[key] = surgeryLists[index]?.data || []; });
         }
-        applyStaffBundle({
+        const staffBundle = {
           formFields: fieldBody.data || [],
           policyBody,
           occupationBody,
@@ -290,7 +295,9 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           procedureBody,
           doctorList,
           surgery,
-        });
+        };
+        writeSessionCache(cacheKey, staffBundle);
+        applyStaffBundle(staffBundle);
         }
       } catch (error) {
         toast.error(errorMessage(error));
@@ -763,7 +770,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
 
       <div className="flex sm:justify-end">
         <Button type="submit" className="w-full sm:w-auto" disabled={submitting || !policy}>
-          <Send size={18} />{submitting ? 'Saving…' : 'Submit form'}
+          <Send size={18} />Submit form
         </Button>
       </div>
 

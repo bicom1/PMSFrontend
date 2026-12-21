@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../services/api.js';
@@ -9,6 +9,14 @@ import { Lock, Mail, LogIn } from 'lucide-react';
 import { Button, Field, IconInput } from '../../components/common/ui.jsx';
 import AuthCard from './AuthCard.jsx';
 import PasswordField from './PasswordField.jsx';
+import { prefetchApi, prefetchIntake } from '../../services/query.js';
+
+function dashboardPath(role) {
+  if (role === 'ADMIN') return '/admin/dashboard';
+  if (role === 'DOCTOR') return '/doctor/dashboard';
+  if (role === 'RECEPTIONIST') return '/reception/dashboard';
+  return '/manager/dashboard';
+}
 
 export default function Login() {
   const dispatch = useDispatch();
@@ -22,6 +30,10 @@ export default function Login() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    api.get('/health').catch(() => {});
+  }, []);
+
   if (status === 'authenticated') return <Navigate to={homeFor(user.role)} replace />;
 
   async function onSubmit(event) {
@@ -31,7 +43,13 @@ export default function Login() {
     try {
       const body = await api.post('/auth/login', { email, password });
       dispatch(setSession(body.data));
-      navigate(homeFor(body.data.user.role));
+      const role = body.data.user.role;
+      prefetchApi(['dashboard', role], dashboardPath(role));
+      if (role !== 'DOCTOR') {
+        prefetchIntake('SKIN');
+        prefetchIntake('DENTAL');
+      }
+      navigate(homeFor(role));
     } catch (err) {
       const offline = !err.response && (err.code === 'ERR_NETWORK' || err.message?.includes('Network'));
       setError(offline
@@ -49,7 +67,7 @@ export default function Login() {
         <Field label="Email or username"><IconInput icon={Mail} value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="username" required /></Field>
         <PasswordField id="login-password" label="Password" icon={Lock} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" />
         {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-base font-bold text-rose-700">{error}</p>}
-        <Button type="submit" className="w-full" disabled={busy}><LogIn size={18} />{busy ? 'Signing in…' : 'Sign in'}</Button>
+        <Button type="submit" className="w-full" disabled={busy}><LogIn size={18} />Sign in</Button>
       </form>
     </AuthCard>
   );

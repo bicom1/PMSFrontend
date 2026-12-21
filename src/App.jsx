@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { bootstrapAuth } from './store/authSlice.js';
 import { homeFor } from './store/store.js';
+import { prefetchApi, prefetchIntake } from './services/query.js';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import ManagerLayout from './layouts/ManagerLayout.jsx';
@@ -10,10 +11,10 @@ import DoctorLayout from './layouts/DoctorLayout.jsx';
 import ReceptionLayout from './layouts/ReceptionLayout.jsx';
 import Login from './pages/auth/Login.jsx';
 import PublicIntakeLayout from './layouts/PublicIntakeLayout.jsx';
+import DashboardScreen from './features/dashboard/DashboardScreen.jsx';
+import NewPatient from './pages/manager/NewPatient.jsx';
+import IntakeForm from './features/intake/IntakeForm.jsx';
 
-const DashboardScreen = lazy(() => import('./features/dashboard/DashboardScreen.jsx'));
-const NewPatient = lazy(() => import('./pages/manager/NewPatient.jsx'));
-const IntakeForm = lazy(() => import('./features/intake/IntakeForm.jsx'));
 const SubmissionBrowser = lazy(() => import('./features/submissions/SubmissionBrowser.jsx'));
 const SubmissionRecord = lazy(() => import('./features/submissions/SubmissionRecord.jsx'));
 const PatientBrowser = lazy(() => import('./features/patients/PatientBrowser.jsx'));
@@ -42,9 +43,7 @@ function PublicIntakePage() {
   const code = raw === 'skin' ? 'SKIN' : 'DENTAL';
   return (
     <PublicIntakeLayout>
-      <Suspense fallback={null}>
-        <IntakeForm departmentCode={code} publicMode />
-      </Suspense>
+      <IntakeForm departmentCode={code} publicMode />
     </PublicIntakeLayout>
   );
 }
@@ -57,6 +56,19 @@ export default function App() {
     if (window.location.pathname.startsWith('/q/')) return;
     dispatch(bootstrapAuth());
   }, [dispatch]);
+
+  useEffect(() => {
+    if (status !== 'authenticated' || !user?.role) return;
+    const path = user.role === 'ADMIN' ? '/admin/dashboard'
+      : user.role === 'DOCTOR' ? '/doctor/dashboard'
+        : user.role === 'RECEPTIONIST' ? '/reception/dashboard'
+          : '/manager/dashboard';
+    prefetchApi(['dashboard', user.role], path);
+    if (user.role !== 'DOCTOR') {
+      prefetchIntake('SKIN');
+      prefetchIntake('DENTAL');
+    }
+  }, [status, user]);
 
   return (
     <Suspense fallback={null}>

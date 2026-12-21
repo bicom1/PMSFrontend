@@ -26,8 +26,6 @@ function prefetchDestination(to, role) {
     prefetchApi(['patients', ''], '/patients', { page: 1, limit: 20 });
   }
   if (to.includes('/patients/new')) {
-    import('../../pages/manager/NewPatient.jsx');
-    import('../../features/intake/IntakeForm.jsx');
     prefetchIntake('SKIN');
     prefetchIntake('DENTAL');
   }

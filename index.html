@@ -8,6 +8,8 @@
     <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preload" as="image" href="/enfield-logo.png" />
+    <link rel="preconnect" href="https://pmsbackend-j8nf.onrender.com" />
+    <link rel="dns-prefetch" href="https://pmsbackend-j8nf.onrender.com" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,500;9..40,700&display=swap" onload="this.onload=null;this.rel='stylesheet'" />
@@ -15,6 +17,9 @@
     <style>
       html, body, #root { height: 100%; margin: 0; background: #07111f; }
     </style>
+    <script>
+      fetch('/api/health', { credentials: 'omit' }).catch(function () {});
+    </script>
   </head>
   <body>
     <div id="root"></div>

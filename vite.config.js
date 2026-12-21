@@ -24,7 +24,7 @@ export default defineConfig({
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined;
           if (id.includes('recharts') || id.includes('d3-')) return 'charts';
-          if (id.includes('html5-qrcode') || id.includes('qrcode')) return 'qr';
+          if (id.includes('qrcode')) return 'qr';
           return undefined;
         },
       },

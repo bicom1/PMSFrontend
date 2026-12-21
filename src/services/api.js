@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { getAccessToken, setAccessToken } from './token.js';
+import { clearPersistedSession, getAccessToken, persistSession, setAccessToken } from './token.js';
 
 export const http = axios.create({
   baseURL: import.meta.env.VITE_API_URL || '/api',
@@ -33,10 +33,11 @@ http.interceptors.response.use(
       });
       const { data } = await refreshPromise;
       setAccessToken(data.data.accessToken);
+      if (data.data.user) persistSession(data.data.user, data.data.accessToken);
       config.headers.Authorization = `Bearer ${data.data.accessToken}`;
       return http(config);
     } catch (refreshError) {
-      setAccessToken(null);
+      clearPersistedSession();
       const path = window.location.pathname || '';
       if (!path.startsWith('/login') && !path.startsWith('/q/')) window.location.assign('/login');
       return Promise.reject(refreshError);

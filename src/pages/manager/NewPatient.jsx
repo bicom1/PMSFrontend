@@ -6,7 +6,6 @@ import { prefetchIntake } from '../../services/query.js';
 
 export default function NewPatient({ base = '/manager/patients/new' }) {
   useEffect(() => {
-    import('../../features/intake/IntakeForm.jsx');
     prefetchIntake('SKIN');
     prefetchIntake('DENTAL');
   }, []);
@@ -17,8 +16,8 @@ export default function NewPatient({ base = '/manager/patients/new' }) {
       <div className="grid gap-4 md:grid-cols-2">
         <Link
           to={`${base}/skin`}
-          onMouseEnter={() => { import('../../features/intake/IntakeForm.jsx'); prefetchIntake('SKIN'); }}
-          onFocus={() => { import('../../features/intake/IntakeForm.jsx'); prefetchIntake('SKIN'); }}
+          onMouseEnter={() => prefetchIntake('SKIN')}
+          onFocus={() => prefetchIntake('SKIN')}
           className="card flex gap-4 p-6 transition duration-200 hover:border-brand-600 hover:bg-teal-50/40"
         >
           <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-teal-50 text-brand-700"><ScanFace size={28} /></span>
@@ -30,8 +29,8 @@ export default function NewPatient({ base = '/manager/patients/new' }) {
         </Link>
         <Link
           to={`${base}/dental`}
-          onMouseEnter={() => { import('../../features/intake/IntakeForm.jsx'); prefetchIntake('DENTAL'); }}
-          onFocus={() => { import('../../features/intake/IntakeForm.jsx'); prefetchIntake('DENTAL'); }}
+          onMouseEnter={() => prefetchIntake('DENTAL')}
+          onFocus={() => prefetchIntake('DENTAL')}
           className="card flex gap-4 p-6 transition duration-200 hover:border-brand-600 hover:bg-teal-50/40"
         >
           <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-teal-50 text-brand-700"><Smile size={28} /></span>

@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Camera, QrCode, ScanFace, Smile } from 'lucide-react';
-import { Button, PageHeader, useToast } from '../../components/common/ui.jsx';
-import { errorMessage } from '../../utils/format.js';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ScanFace, Smile } from 'lucide-react';
+import { PageHeader } from '../../components/common/ui.jsx';
 
 function publicPath(departmentCode) {
   return `/q/${String(departmentCode).toLowerCase()}`;
@@ -10,24 +9,6 @@ function publicPath(departmentCode) {
 
 function publicUrl(departmentCode) {
   return `${window.location.origin}${publicPath(departmentCode)}`;
-}
-
-function resolveScanTarget(decoded) {
-  const text = String(decoded || '').trim();
-  if (!text) return '';
-  const lower = text.toLowerCase();
-  if (lower.includes('/q/skin') || lower.endsWith('/skin')) return '/q/skin';
-  if (lower.includes('/q/dental') || lower.includes('/q/surgery') || lower.endsWith('/dental') || lower.endsWith('/surgery')) {
-    return '/q/dental';
-  }
-  try {
-    const url = new URL(text, window.location.origin);
-    if (url.pathname.startsWith('/q/')) return `${url.pathname}${url.search}`;
-  } catch {
-    // ignore
-  }
-  if (text.startsWith('/q/')) return text;
-  return '';
 }
 
 function QrCard({ code, title, prefix, icon: Icon }) {
@@ -62,87 +43,15 @@ function QrCard({ code, title, prefix, icon: Icon }) {
 }
 
 export default function QrIntakeScreen() {
-  const toast = useToast();
-  const navigate = useNavigate();
-  const [scanning, setScanning] = useState(false);
-  const scannerRef = useRef(null);
-  const regionId = 'qr-intake-scanner';
-
-  useEffect(() => () => {
-    if (scannerRef.current) {
-      scannerRef.current.stop().catch(() => {});
-      scannerRef.current.clear().catch(() => {});
-      scannerRef.current = null;
-    }
-  }, []);
-
-  async function startScanner() {
-    try {
-      setScanning(true);
-      await new Promise((resolve) => requestAnimationFrame(() => resolve()));
-      const { Html5Qrcode } = await import('html5-qrcode');
-      const scanner = new Html5Qrcode(regionId);
-      scannerRef.current = scanner;
-      await scanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 240, height: 240 } },
-        async (decoded) => {
-          const target = resolveScanTarget(decoded);
-          if (!target) {
-            toast.error('Unrecognized QR code');
-            return;
-          }
-          try {
-            await scanner.stop();
-            await scanner.clear();
-          } catch {
-            // ignore
-          }
-          scannerRef.current = null;
-          setScanning(false);
-          navigate(target);
-        },
-        () => {},
-      );
-    } catch (error) {
-      setScanning(false);
-      toast.error(errorMessage(error) || 'Camera access is required to scan QR codes');
-    }
-  }
-
-  async function stopScanner() {
-    if (scannerRef.current) {
-      try {
-        await scannerRef.current.stop();
-        await scannerRef.current.clear();
-      } catch {
-        // ignore
-      }
-      scannerRef.current = null;
-    }
-    setScanning(false);
-  }
-
   return (
     <div className="space-y-5">
       <PageHeader
         title="QR intake"
         text="Print or display these codes so patients can open Skin or Dental registration on their phone. Forms stay in sync with Form Management."
-        actions={(
-          <Button variant="secondary" onClick={scanning ? stopScanner : startScanner}>
-            {scanning ? <QrCode size={18} /> : <Camera size={18} />}
-            {scanning ? 'Stop scanner' : 'Scan QR'}
-          </Button>
-        )}
       />
       <div className="grid gap-4 lg:grid-cols-2">
         <QrCard code="SKIN" title="Skin Department" prefix="SKN" icon={ScanFace} />
         <QrCard code="DENTAL" title="Dental Department" prefix="DNT" icon={Smile} />
-      </div>
-      <div className="card p-5">
-        <h3 className="text-lg font-bold text-ink-900">In-clinic scanner</h3>
-        <p className="mt-1 text-sm font-bold text-slate-600">Use the device camera to open a patient QR form instantly.</p>
-        <div id={regionId} className={`mt-4 overflow-hidden rounded-2xl ${scanning ? 'min-h-64 bg-black' : 'hidden'}`} />
       </div>
     </div>
   );
