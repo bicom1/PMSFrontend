@@ -10,7 +10,6 @@ import ManagerLayout from './layouts/ManagerLayout.jsx';
 import DoctorLayout from './layouts/DoctorLayout.jsx';
 import ReceptionLayout from './layouts/ReceptionLayout.jsx';
 import Login from './pages/auth/Login.jsx';
-import PublicIntakeLayout from './layouts/PublicIntakeLayout.jsx';
 import DashboardScreen from './features/dashboard/DashboardScreen.jsx';
 import NewPatient from './pages/manager/NewPatient.jsx';
 import IntakeForm from './features/intake/IntakeForm.jsx';
@@ -30,30 +29,16 @@ const PolicyAdmin = lazy(() => import('./features/admin/AdminScreens.jsx').then(
 const FormsNeedAttention = lazy(() => import('./features/submissions/FormsNeedAttention.jsx'));
 const AuditScreen = lazy(() => import('./features/admin/AdminScreens.jsx').then((module) => ({ default: module.AuditScreen })));
 const SettingsScreen = lazy(() => import('./features/admin/AdminScreens.jsx').then((module) => ({ default: module.SettingsScreen })));
-const QrIntakeScreen = lazy(() => import('./features/qr/QrIntakeScreen.jsx'));
 
 function RecordPage() {
   const { id } = useParams();
   return <SubmissionRecord id={id} />;
 }
 
-function PublicIntakePage() {
-  const { department } = useParams();
-  const raw = String(department || '').toLowerCase();
-  const code = raw === 'skin' ? 'SKIN' : 'DENTAL';
-  return (
-    <PublicIntakeLayout>
-      <IntakeForm departmentCode={code} publicMode />
-    </PublicIntakeLayout>
-  );
-}
-
 export default function App() {
   const dispatch = useDispatch();
   const { status, user } = useSelector((state) => state.auth);
   useEffect(() => {
-    // Public QR pages must not wait on auth refresh.
-    if (window.location.pathname.startsWith('/q/')) return;
     dispatch(bootstrapAuth());
   }, [dispatch]);
 
@@ -75,7 +60,6 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<Navigate to="/login" replace />} />
-        <Route path="/q/:department" element={<PublicIntakePage />} />
         <Route path="/" element={status === 'authenticated' ? <Navigate to={homeFor(user.role)} replace /> : <Navigate to="/login" replace />} />
 
         <Route path="/reception" element={<ProtectedRoute roles={['RECEPTIONIST']}><ReceptionLayout /></ProtectedRoute>}>
@@ -92,7 +76,6 @@ export default function App() {
           <Route path="patients/new/skin" element={<IntakeForm departmentCode="SKIN" />} />
           <Route path="patients/new/dental" element={<IntakeForm departmentCode="DENTAL" />} />
           <Route path="patients/new/surgery" element={<Navigate to="/manager/patients/new/dental" replace />} />
-          <Route path="qr" element={<QrIntakeScreen />} />
           <Route path="attention" element={<FormsNeedAttention />} />
           <Route path="submissions" element={<SubmissionBrowser title="Submitted forms" endpoint="/submissions" basePath="/manager/submissions" />} />
           <Route path="submissions/:id" element={<RecordPage />} />
@@ -124,7 +107,6 @@ export default function App() {
           <Route path="patients/new/skin" element={<IntakeForm departmentCode="SKIN" />} />
           <Route path="patients/new/dental" element={<IntakeForm departmentCode="DENTAL" />} />
           <Route path="patients/new/surgery" element={<Navigate to="/admin/patients/new/dental" replace />} />
-          <Route path="qr" element={<QrIntakeScreen />} />
           <Route path="patients/:id" element={<PatientProfilePage submissionBase="/admin/submissions" />} />
           <Route path="attention" element={<FormsNeedAttention />} />
           <Route path="submissions" element={<SubmissionBrowser title="All submissions" endpoint="/submissions" basePath="/admin/submissions" />} />

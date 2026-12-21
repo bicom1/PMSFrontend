@@ -29,7 +29,6 @@ function prefetchDestination(to, role) {
     prefetchIntake('SKIN');
     prefetchIntake('DENTAL');
   }
-  if (to.includes('/qr')) import('../../features/qr/QrIntakeScreen.jsx');
   if (to.includes('/form-management')) {
     import('../../features/forms/FormManagementHome.jsx');
     import('../../features/forms/FormManagementScreen.jsx');

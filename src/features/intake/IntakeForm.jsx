@@ -104,7 +104,7 @@ const SECTION_TITLE = {
   details: 'Department details',
 };
 
-export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMode = false }) {
+export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
   const departmentCode = normalizeDepartmentCode(rawDepartmentCode);
   const toast = useToast();
   const navigate = useNavigate();
@@ -125,7 +125,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const [customValues, setCustomValues] = useState({});
   const [conflictOpen, setConflictOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [submittedCode, setSubmittedCode] = useState('');
 
   const activeFields = useMemo(() => (formFields || []).filter((field) => field.isActive !== false), [formFields]);
   const schema = useMemo(() => buildSchema(activeFields), [activeFields]);
@@ -161,52 +160,10 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const watchedCnic = watch('cnic');
   const age = useMemo(() => calculateAge(dob), [dob]);
 
-  function applyPublicBundle(data) {
-    setFormFields(data.formFields || []);
-    setPolicy(data.policy);
-    setDoctors(data.doctors || []);
-    setProcedures(data.procedures || []);
-    const catalogData = data.catalog || {};
-    setCatalog({
-      occupations: catalogData.occupations || [],
-      nationalities: catalogData.nationalities || [],
-      cities: catalogData.cities || [],
-      referrals: catalogData.referrals || [],
-      GENDER: genders,
-      WEIGHT: weights,
-      HEIGHT: heights,
-      FOLLOW_UP: followUpOptions,
-      NATIONALITY: catalogData.nationalities || [],
-      OCCUPATION: catalogData.occupations || [],
-      CITY: catalogData.cities || [],
-      REFERRAL_SOURCE: catalogData.referrals || [],
-      ANESTHESIA_TYPE: catalogData.ANESTHESIA_TYPE || [],
-      DIET: catalogData.DIET || [],
-      BLOOD_TEST_STATUS: catalogData.BLOOD_TEST_STATUS || [],
-      SURGERY_LOCATION: catalogData.SURGERY_LOCATION || [],
-      MRI_STATUS: catalogData.MRI_STATUS || [],
-    });
-    const pakistan = (catalogData.nationalities || []).find((item) => item.value === 'pakistan');
-    if (pakistan) setValue('nationality', pakistan.value);
-  }
-
   useEffect(() => {
     let active = true;
     async function load() {
       try {
-        if (publicMode) {
-          const cacheKey = `public-intake:${departmentCode}`;
-          const cachedBundle = readSessionCache(cacheKey);
-          if (cachedBundle) {
-            applyPublicBundle(cachedBundle);
-            if (active) setLoading(false);
-          }
-          const bundle = await api.get(`/public/intake/${departmentCode}`);
-          if (!active) return;
-          const data = bundle.data;
-          writeSessionCache(cacheKey, data);
-          applyPublicBundle(data);
-        } else {
         const cacheKey = `staff-intake:${departmentCode}`;
         const cachedBundle = readSessionCache(cacheKey);
         const applyStaffBundle = ({
@@ -298,7 +255,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         };
         writeSessionCache(cacheKey, staffBundle);
         applyStaffBundle(staffBundle);
-        }
       } catch (error) {
         toast.error(errorMessage(error));
       } finally {
@@ -307,7 +263,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     }
     load();
     return () => { active = false; };
-  }, [departmentCode, publicMode, queryClient, setValue, toast]);
+  }, [departmentCode, queryClient, setValue, toast]);
 
   useEffect(() => {
     if (loading) return;
@@ -324,7 +280,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     const values = form.getValues();
     if (nameError(values.fullName) || phoneError(values.contactNumber) || cnicError(values.cnic)) return;
     try {
-      const body = await api.post(publicMode ? '/public/intake/identify' : '/patients/identify', {
+      const body = await api.post('/patients/identify', {
         departmentCode,
         fullName: values.fullName,
         contactNumber: values.contactNumber,
@@ -449,38 +405,11 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     }
     setSubmitting(true);
     try {
-      const body = await api.post(publicMode ? '/public/intake' : '/submissions', payload);
+      const body = await api.post('/submissions', payload);
       toast.success(`Form submitted. ${body.data.patient.patientCode}`);
       queryClient.invalidateQueries({ queryKey: ['submissions'] });
       queryClient.invalidateQueries({ queryKey: ['alerts'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      if (publicMode) {
-        setSubmittedCode(body.data.patient.patientCode);
-        form.reset({
-          formDate: clinicToday(),
-          gender: '',
-          policyAcknowledged: false,
-          nationality: form.getValues('nationality') || '',
-          occupation: '',
-          city: '',
-          referredBy: '',
-          doctorId: '',
-          procedureId: '',
-          weightKg: '',
-          heightCm: '',
-          followUpSessions: '',
-          dateOfBirth: '',
-          address: '',
-          fullName: '',
-          contactNumber: '',
-          cnic: '',
-        });
-        setIdentity(null);
-        setMode('new');
-        setExistingId('');
-        setCustomValues({});
-        return;
-      }
       const chooser = location.pathname.startsWith('/admin/')
         ? '/admin/patients/new'
         : location.pathname.startsWith('/reception/')
@@ -503,16 +432,12 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
             acceptPhoneUpdate: true,
             confirmIdentityLink: true,
           };
-          const body = await api.post(publicMode ? '/public/intake' : '/submissions', retry);
+          const body = await api.post('/submissions', retry);
           toast.success(`Form submitted. ${body.data.patient.patientCode}`);
           queryClient.invalidateQueries({ queryKey: ['submissions'] });
           queryClient.invalidateQueries({ queryKey: ['alerts'] });
           queryClient.invalidateQueries({ queryKey: ['dashboard'] });
           queryClient.invalidateQueries({ queryKey: ['patients'] });
-          if (publicMode) {
-            setSubmittedCode(body.data.patient.patientCode);
-            return;
-          }
           const chooser = location.pathname.startsWith('/admin/')
             ? '/admin/patients/new'
             : location.pathname.startsWith('/reception/')
@@ -681,22 +606,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   }
 
   const sections = ['identification', 'personal', 'visit', 'details']
-    .filter((section) => !(publicMode && section === 'visit'))
     .filter((section) => activeFields.some((field) => field.section === section));
-
-  if (publicMode && submittedCode) {
-    return (
-      <div className="mx-auto max-w-xl space-y-5">
-        <PageHeader title="Registration complete" text={`${departmentLabel(departmentCode)} patient form submitted.`} />
-        <div className="card space-y-4 p-6 text-center">
-          <p className="text-base font-bold text-slate-600">Patient ID</p>
-          <p className="text-3xl font-bold text-ink-900">{submittedCode}</p>
-          <p className="text-sm font-bold text-slate-600">Please keep this ID for the clinic desk.</p>
-          <Button className="w-full" onClick={() => setSubmittedCode('')}>Register another patient</Button>
-        </div>
-      </div>
-    );
-  }
 
   // Wait until fields + policy are ready so we never flash header/policy alone.
   if (loading) return null;
@@ -710,12 +620,10 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className={`space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
       <PageHeader
         title={`${departmentLabel(departmentCode)} department form`}
-        text={publicMode
-          ? 'Fill your details. The clinic receives this form in real time.'
-          : 'Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department.'}
+        text="Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department."
       />
 
       {sections.map((section) => (
