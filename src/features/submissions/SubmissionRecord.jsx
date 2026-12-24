@@ -1050,7 +1050,7 @@ export default function SubmissionRecord({ id }) {
       {tab === 'Clinical remarks' && (
         <VoiceDocumentation
           submissionId={id}
-          canEdit={capabilities.canEditClinical}
+          canEdit={Boolean(capabilities.canAddClinicalRemarks || capabilities.canEditClinical)}
           canDelete={Boolean(capabilities.canDeleteClinicalRemarks)}
           recordings={record.voiceRecordings || []}
           remarks={record.remarks || []}

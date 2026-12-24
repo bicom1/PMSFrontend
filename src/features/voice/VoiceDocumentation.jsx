@@ -139,7 +139,7 @@ export default function VoiceDocumentation({
   }
 
   async function createRealtimeSession() {
-    const body = await api.post('/doctor/voice/realtime-session');
+    const body = await api.post('/voice/realtime-session');
     return body.data;
   }
 
@@ -464,8 +464,8 @@ export default function VoiceDocumentation({
             <h2 className="text-xl font-bold text-ink-900">Clinical remarks</h2>
             <p className="mt-1 text-sm font-bold text-slate-600">
               {canEdit
-                ? 'Record consultation audio with live transcription. Remarks are saved and listed by clinical date.'
-                : 'Remarks added by the attending doctor for this visit. Shown to doctors, admins, and clinic managers.'}
+                ? 'Record consultation audio with live transcription, or type a remark. Remarks are saved and listed by clinical date.'
+                : 'Remarks added for this visit. Shown to doctors, admins, and clinic managers.'}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -501,7 +501,7 @@ export default function VoiceDocumentation({
             </div>
           </>
         ) : (
-          <p className="text-sm font-bold text-slate-600">Only the doctor who wrote a remark can edit it. You can review remarks below.</p>
+          <p className="text-sm font-bold text-slate-600">Only the person who wrote a remark can edit it. You can review remarks below.</p>
         )}
 
         {canEdit && (
@@ -529,7 +529,7 @@ export default function VoiceDocumentation({
       </div>
 
       <div className="space-y-4">
-        <h2 className="text-lg font-bold text-ink-900">Remarks given by doctors</h2>
+        <h2 className="text-lg font-bold text-ink-900">Saved clinical remarks</h2>
         {groupedRecordings.map(([day, items]) => (
           <div key={day} className="space-y-3">
             <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">{day}</h3>
@@ -538,7 +538,7 @@ export default function VoiceDocumentation({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Remark given by</p>
-                    <h3 className="font-bold text-ink-900">{item.doctorName || 'Doctor'}</h3>
+                    <h3 className="font-bold text-ink-900">{item.doctorName || 'Staff'}</h3>
                     <p className="text-sm font-bold text-slate-500">
                       {item.recordedOn || day} · {formatDuration(item.durationMs)} · {item.status} · {formatWhen(item.createdAt)}
                     </p>
@@ -603,7 +603,7 @@ export default function VoiceDocumentation({
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Remark given by</p>
-                    <h3 className="font-bold text-ink-900">{item.doctorName || 'Doctor'}</h3>
+                    <h3 className="font-bold text-ink-900">{item.doctorName || 'Staff'}</h3>
                     <p className="text-sm font-bold text-slate-500">{formatWhen(item.createdAt)}</p>
                   </div>
                   {canDelete && (
