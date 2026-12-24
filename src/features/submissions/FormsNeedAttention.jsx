@@ -46,6 +46,8 @@ export default function FormsNeedAttention() {
               header: 'Department',
               render: (row) => <Badge tone="teal">{row.departmentCode === 'SKIN' ? 'Skin' : 'Dental'}</Badge>,
             },
+            { key: 'referredBy', header: 'Referred by', render: (row) => row.referredBy || '—' },
+            { key: 'formDate', header: 'Form date', render: (row) => row.formDate || '—' },
             { key: 'createdAt', header: 'Submitted', render: (row) => formatWhen(row.createdAt) },
           ]}
         />

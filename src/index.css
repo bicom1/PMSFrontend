@@ -4,10 +4,22 @@
 
 @layer base {
   html {
-    font-size: 18px;
+    font-size: 16px;
+  }
+  @media (min-width: 640px) {
+    html {
+      font-size: 18px;
+    }
   }
   html, body, #root {
     max-width: 100%;
+    overflow-x: hidden;
+  }
+  input[type="date"],
+  input[type="tel"],
+  input[type="number"] {
+    max-width: 100%;
+    min-width: 0;
   }
   body {
     @apply overflow-x-hidden bg-slate-100 font-semibold text-slate-800 antialiased;

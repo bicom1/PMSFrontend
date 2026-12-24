@@ -129,8 +129,12 @@ function catalogFromLists({ occupations, nationalities, cities, referrals, surge
   };
 }
 
+function intakeCacheKey(departmentCode, publicMode) {
+  return publicMode ? `public-intake:v2:${departmentCode}` : `staff-intake:${departmentCode}`;
+}
+
 function readIntakeSnapshot(departmentCode, publicMode) {
-  const cached = readSessionCache(publicMode ? `public-intake:${departmentCode}` : `staff-intake:${departmentCode}`);
+  const cached = readSessionCache(intakeCacheKey(departmentCode, publicMode));
   if (!cached) return null;
   if (publicMode) {
     const catalogData = cached.catalog || {};
@@ -225,7 +229,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     if (field.isActive === false) return false;
     if (field.key === 'doctorId') return false;
     if (field.key === 'xyz' || String(field.label || '').trim().toLowerCase() === 'xyz') return false;
-    if (publicMode && (field.key === 'referredBy' || field.key === 'formDate')) return false;
     return true;
   }), [formFields, publicMode]);
   const schema = useMemo(() => buildSchema(activeFields), [activeFields]);
@@ -294,7 +297,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     async function load() {
       try {
         if (publicMode) {
-          const cacheKey = `public-intake:${departmentCode}`;
+          const cacheKey = intakeCacheKey(departmentCode, true);
           const cachedBundle = readSessionCache(cacheKey);
           if (cachedBundle) {
             applyPublicBundle(cachedBundle);
@@ -808,7 +811,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className={`space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
+    <form onSubmit={handleSubmit(onSubmit)} className={`w-full min-w-0 space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
       <PageHeader
         title={`${departmentLabel(departmentCode)} department form`}
         text={publicMode
@@ -825,14 +828,14 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       />
 
       {sections.map((section) => (
-        <section key={section} className={`card gap-4 p-4 sm:p-5 ${section === 'identification' || section === 'details' ? 'space-y-4' : 'grid sm:grid-cols-2'}`}>
+        <section key={section} className={`card min-w-0 gap-4 p-4 sm:p-5 ${section === 'identification' || section === 'details' ? 'space-y-4' : 'grid grid-cols-1 sm:grid-cols-2'}`}>
           <h2 className={`text-xl font-bold text-ink-900 ${section === 'identification' || section === 'details' ? '' : 'sm:col-span-2'}`}>{section === 'visit' && publicMode ? 'Visit' : SECTION_TITLE[section]}</h2>
           <div className={section === 'identification' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : section === 'details' ? 'grid gap-4 md:grid-cols-2' : 'contents'}>
             {activeFields.filter((field) => field.section === section).map((field) => renderField(field))}
           </div>
           {section === 'identification' && (
             <>
-              <Button variant="secondary" onClick={checkIdentity}>Check records</Button>
+              <Button variant="secondary" className="w-full sm:w-auto" onClick={checkIdentity}>Check records</Button>
               {identity?.status === 'NEW' && !identity.crossDepartmentCandidate && (
                 <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">No existing record in this department. Submitting will create a new patient ID.</div>
               )}
