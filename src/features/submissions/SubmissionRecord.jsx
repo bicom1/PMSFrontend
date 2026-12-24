@@ -5,6 +5,7 @@ import { useSelector } from 'react-redux';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
 import { readSessionCache, writeSessionCache } from '../../services/query.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
+import { normalizeDepartmentCode } from '../../utils/departments.js';
 import { Badge, Button, Field, PageHeader, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import ProcedureMultiSelect from '../../components/common/ProcedureMultiSelect.jsx';
@@ -240,7 +241,7 @@ export default function SubmissionRecord({ id }) {
       const sameDept = (doctor.departments || []).some((item) => {
         const code = String(item.code || '').toUpperCase();
         const id = String(item.id || item._id || '');
-        return code === dept || (deptId && id === deptId);
+        return normalizeDepartmentCode(code) === normalizeDepartmentCode(dept) || (deptId && id === deptId);
       });
       return sameDept || doctorIds.includes(String(doctor.id)) || assignedDoctorIds(submission).includes(String(doctor.id));
     });
@@ -248,7 +249,7 @@ export default function SubmissionRecord({ id }) {
     return filtered.length ? filtered : (doctors || []);
   }, [doctors, submission, doctorIds]);
   const doctorOptions = useMemo(
-    () => departmentDoctors.map((doctor) => ({ value: String(doctor.id), label: doctor.fullName || doctor.username || 'Doctor' })),
+    () => departmentDoctors.map((doctor) => ({ value: String(doctor.id || doctor._id), label: doctor.fullName || doctor.username || 'Doctor' })),
     [departmentDoctors],
   );
   const procedureOptions = useMemo(
@@ -286,12 +287,12 @@ export default function SubmissionRecord({ id }) {
     if (!linkedVisit) return [];
     const dept = String(linkedVisit.departmentCode || '').toUpperCase();
     const filtered = (doctors || []).filter((doctor) => (
-      (doctor.departments || []).some((item) => String(item.code || '').toUpperCase() === dept)
-      || linkedDoctorIds.includes(String(doctor.id))
-      || assignedDoctorIds(linkedVisit).includes(String(doctor.id))
+      (doctor.departments || []).some((item) => normalizeDepartmentCode(item.code) === normalizeDepartmentCode(dept))
+      || linkedDoctorIds.includes(String(doctor.id || doctor._id))
+      || assignedDoctorIds(linkedVisit).includes(String(doctor.id || doctor._id))
     ));
     return (filtered.length ? filtered : doctors || []).map((doctor) => ({
-      value: String(doctor.id),
+      value: String(doctor.id || doctor._id),
       label: doctor.fullName || doctor.username || 'Doctor',
     }));
   }, [doctors, linkedVisit, linkedDoctorIds]);

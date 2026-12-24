@@ -85,6 +85,9 @@ function buildSchema(fields) {
   shape.procedureIds = required('procedureId')
     ? z.array(z.string()).min(1, 'Select at least one procedure')
     : z.array(z.string()).optional();
+  shape.doctorIds = required('doctorId')
+    ? z.array(z.string()).min(1, 'Select at least one doctor')
+    : z.array(z.string()).optional();
   shape.formDate = required('formDate')
     ? z.string().min(10, 'Form date is required').refine((value) => value <= clinicToday(), 'Form date cannot be in the future')
     : optionalString;
@@ -130,7 +133,7 @@ function catalogFromLists({ occupations, nationalities, cities, referrals, surge
 }
 
 function intakeCacheKey(departmentCode, publicMode) {
-  return publicMode ? `public-intake:v2:${departmentCode}` : `staff-intake:${departmentCode}`;
+  return publicMode ? `public-intake:v2:${departmentCode}` : `staff-intake:v2:${departmentCode}`;
 }
 
 function readIntakeSnapshot(departmentCode, publicMode) {
@@ -227,7 +230,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
 
   const activeFields = useMemo(() => (formFields || []).filter((field) => {
     if (field.isActive === false) return false;
-    if (field.key === 'doctorId') return false;
+    if (publicMode && field.key === 'doctorId') return false;
     if (field.key === 'xyz' || String(field.label || '').trim().toLowerCase() === 'xyz') return false;
     return true;
   }), [formFields, publicMode]);
@@ -244,6 +247,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       city: '',
       referredBy: '',
       procedureIds: [],
+      doctorIds: [],
       weightKg: '',
       heightCm: '',
       followUpSessions: '',
@@ -310,7 +314,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           applyPublicBundle(data);
           return;
         }
-        const cacheKey = `staff-intake:${departmentCode}`;
+        const cacheKey = intakeCacheKey(departmentCode, false);
         const cachedBundle = readSessionCache(cacheKey);
         const applyStaffBundle = ({
           formFields: nextFields,
@@ -379,10 +383,14 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         if (!department) throw new Error('Department was not found');
         const departmentId = String(department._id || department.id);
         if (!active) return;
-        let doctorList = (doctorBody.data || []).filter((doctor) => (doctor.departments || []).some((item) => String(item.id || item._id) === departmentId || item.code === departmentCode));
+        const belongsToDepartment = (doctor) => (doctor.departments || []).some((item) => (
+          String(item.id || item._id) === departmentId
+          || normalizeDepartmentCode(item.code) === normalizeDepartmentCode(departmentCode)
+        ));
+        let doctorList = (doctorBody.data || []).filter(belongsToDepartment);
         if (!doctorList.length) {
           const allDoctors = await cached(['directory-doctors', 'all'], '/directory/doctors', { limit: '100' });
-          doctorList = (allDoctors.data || []).filter((doctor) => (doctor.departments || []).some((item) => String(item.id || item._id) === departmentId || item.code === departmentCode));
+          doctorList = (allDoctors.data || []).filter(belongsToDepartment);
         }
         const surgery = {};
         if (isDentalDepartment(departmentCode)) {
@@ -530,6 +538,8 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         referredByOther: values.referredByOther || '',
         procedureIds: values.procedureIds || [],
         procedureId: values.procedureIds?.[0] || undefined,
+        doctorIds: values.doctorIds || [],
+        doctorId: values.doctorIds?.[0] || undefined,
         formDate: values.formDate || clinicToday(),
       },
     };
@@ -688,6 +698,19 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
             placeholder={field.placeholder || field.label}
           />
         </Field>
+      );
+    }
+    if (field.fieldType === 'doctor' || field.key === 'doctorId') {
+      return (
+        <ProcedureMultiSelect
+          key={field.key}
+          label={field.label || 'Doctors'}
+          placeholder={field.placeholder || 'Select doctors'}
+          options={optionsOf(doctors)}
+          values={watch('doctorIds') || []}
+          onChange={(next) => setValue('doctorIds', next, { shouldValidate: true })}
+          error={errors.doctorIds?.message}
+        />
       );
     }
     if (field.fieldType === 'procedure' || field.key === 'procedureId') {

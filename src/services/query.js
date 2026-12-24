@@ -93,7 +93,7 @@ export function prefetchIntake(departmentCode) {
 }
 
 const SESSION_TTL_MS = 8 * 60 * 60_000;
-const QUERY_CACHE_KEY = 'cpms.query-cache.v1';
+const QUERY_CACHE_KEY = 'cpms.query-cache.v2';
 const PERSIST_ROOTS = new Set([
   'dashboard',
   'departments',
