@@ -17,6 +17,18 @@ function prettyStatus(status) {
   return String(status || '—').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function assignedDoctorIds(visit) {
+  if (visit?.doctorIds?.length) return visit.doctorIds.map((item) => String(item));
+  if (visit?.doctorId) return [String(visit.doctorId)];
+  return [];
+}
+
+function sameDoctorIds(left = [], right = []) {
+  if (left.length !== right.length) return false;
+  const other = new Set(right.map(String));
+  return left.every((id) => other.has(String(id)));
+}
+
 function surgeryDetailRows(details) {
   if (!details) {
     return [
@@ -55,7 +67,7 @@ export default function SubmissionRecord({ id }) {
   const [procedures, setProcedures] = useState([]);
   const [referrals, setReferrals] = useState([]);
   const [remark, setRemark] = useState(cachedRecord?.submission?.operationalRemark || '');
-  const [doctorId, setDoctorId] = useState('');
+  const [doctorIds, setDoctorIds] = useState([]);
   const [procedureIds, setProcedureIds] = useState([]);
   const [referredBy, setReferredBy] = useState('');
   const [referredByOther, setReferredByOther] = useState('');
@@ -65,7 +77,7 @@ export default function SubmissionRecord({ id }) {
   const [rxDate, setRxDate] = useState(clinicToday);
   const [editingRx, setEditingRx] = useState(null);
   const [historyId, setHistoryId] = useState(null);
-  const [linkedDoctorId, setLinkedDoctorId] = useState('');
+  const [linkedDoctorIds, setLinkedDoctorIds] = useState([]);
   const [surgeryForm, setSurgeryForm] = useState({
     anesthesiaType: '',
     diet: '',
@@ -89,7 +101,7 @@ export default function SubmissionRecord({ id }) {
     setRecord(body.data);
     writeSessionCache(`submission:${id}:${detailPath}`, body.data);
     setRemark(body.data.submission.operationalRemark || '');
-    setDoctorId(body.data.submission.doctorId ? String(body.data.submission.doctorId) : '');
+    setDoctorIds(assignedDoctorIds(body.data.submission));
     const savedProcedures = body.data.submission.procedureIds?.length
       ? body.data.submission.procedureIds.map((item) => String(item))
       : (body.data.submission.procedureId ? [String(body.data.submission.procedureId)] : []);
@@ -108,7 +120,7 @@ export default function SubmissionRecord({ id }) {
       followUpSessions: surgery.followUpSessions == null ? '' : String(surgery.followUpSessions),
       anyOther: surgery.anyOther || '',
     });
-    setLinkedDoctorId(body.data.linkedVisit?.doctorId ? String(body.data.linkedVisit.doctorId) : '');
+    setLinkedDoctorIds(assignedDoctorIds(body.data.linkedVisit));
     const savedSkin = new Map((body.data.skinDetails?.fields || []).map((field) => [field.key, field.value || '']));
     const definitions = body.data.departmentFields?.length
       ? body.data.departmentFields
@@ -213,6 +225,10 @@ export default function SubmissionRecord({ id }) {
     };
   }, [id, detailPath, queryClient, toast]);
 
+  useEffect(() => {
+    if (userRole === 'DOCTOR' && tab === 'Medical history') setTab('Overview');
+  }, [userRole, tab]);
+
   const submission = record?.submission;
   const patient = record?.patient;
   const capabilities = record?.capabilities;
@@ -226,11 +242,11 @@ export default function SubmissionRecord({ id }) {
         const id = String(item.id || item._id || '');
         return code === dept || (deptId && id === deptId);
       });
-      return sameDept || String(doctor.id) === String(submission.doctorId || doctorId || '');
+      return sameDept || doctorIds.includes(String(doctor.id)) || assignedDoctorIds(submission).includes(String(doctor.id));
     });
     // If filtering yields nothing, still show all doctors so staff can assign.
     return filtered.length ? filtered : (doctors || []);
-  }, [doctors, submission, doctorId]);
+  }, [doctors, submission, doctorIds]);
   const doctorOptions = useMemo(
     () => departmentDoctors.map((doctor) => ({ value: String(doctor.id), label: doctor.fullName || doctor.username || 'Doctor' })),
     [departmentDoctors],
@@ -271,13 +287,14 @@ export default function SubmissionRecord({ id }) {
     const dept = String(linkedVisit.departmentCode || '').toUpperCase();
     const filtered = (doctors || []).filter((doctor) => (
       (doctor.departments || []).some((item) => String(item.code || '').toUpperCase() === dept)
-      || String(doctor.id) === String(linkedVisit.doctorId || linkedDoctorId || '')
+      || linkedDoctorIds.includes(String(doctor.id))
+      || assignedDoctorIds(linkedVisit).includes(String(doctor.id))
     ));
     return (filtered.length ? filtered : doctors || []).map((doctor) => ({
       value: String(doctor.id),
       label: doctor.fullName || doctor.username || 'Doctor',
     }));
-  }, [doctors, linkedVisit, linkedDoctorId]);
+  }, [doctors, linkedVisit, linkedDoctorIds]);
 
   if (!record) {
     return (
@@ -322,6 +339,7 @@ export default function SubmissionRecord({ id }) {
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
     if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? (userRole === 'DOCTOR' || userRole === 'ADMIN' || userRole === 'CLINIC_MANAGER');
+    if (item === 'Medical history') return userRole !== 'DOCTOR';
     return true;
   });
 
@@ -339,28 +357,30 @@ export default function SubmissionRecord({ id }) {
   }
 
   async function reassignDoctor() {
-    if (!doctorId) {
-      if (!submission.doctorId) {
-        toast.error('Select a doctor to assign');
+    const currentIds = assignedDoctorIds(submission);
+    if (!doctorIds.length) {
+      if (!currentIds.length) {
+        toast.error('Select at least one doctor to assign');
         return;
       }
       try {
-        await api.patch(`/submissions/${id}/visit`, { doctorId: null });
-        toast.success('Doctor cleared');
+        await api.patch(`/submissions/${id}/visit`, { doctorIds: [], doctorId: null });
+        toast.success('Doctors cleared');
         await load();
       } catch (error) { toast.error(errorMessage(error)); }
       return;
     }
-    if (String(doctorId) === String(submission.doctorId || '')) {
-      toast.success('This doctor is already assigned');
+    if (sameDoctorIds(doctorIds, currentIds)) {
+      toast.success('These doctors are already assigned');
       return;
     }
     try {
       await api.patch(`/submissions/${id}/doctor`, {
-        doctorId,
-        reason: submission.doctorId ? 'Reassigned from overview' : 'Assigned from overview',
+        doctorIds,
+        doctorId: doctorIds[0],
+        reason: currentIds.length ? 'Reassigned from overview' : 'Assigned from overview',
       });
-      toast.success(submission.doctorId ? 'Doctor reassigned' : 'Doctor assigned');
+      toast.success(currentIds.length ? 'Doctors updated' : 'Doctors assigned');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -368,15 +388,16 @@ export default function SubmissionRecord({ id }) {
   async function saveVisitDetails() {
     try {
       await api.patch(`/submissions/${id}/visit`, {
-        doctorId: doctorId || null,
+        doctorIds,
+        doctorId: doctorIds[0] || null,
         procedureIds,
         procedureId: procedureIds[0] || null,
         referredBy: referredBy || '',
         referredByOther: referredByOther || '',
         formDate: formDate || '',
       });
-      toast.success(doctorId && String(doctorId) !== String(submission.doctorId || '')
-        ? 'Visit details saved and doctor updated'
+      toast.success(!sameDoctorIds(doctorIds, assignedDoctorIds(submission))
+        ? 'Visit details saved and doctors updated'
         : 'Visit details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
@@ -400,28 +421,30 @@ export default function SubmissionRecord({ id }) {
       toast.error('No visit found in the other department yet');
       return;
     }
-    if (!linkedDoctorId) {
-      if (!linkedVisit.doctorId) {
-        toast.error('Select a doctor for the other department');
+    const currentIds = assignedDoctorIds(linkedVisit);
+    if (!linkedDoctorIds.length) {
+      if (!currentIds.length) {
+        toast.error('Select at least one doctor for the other department');
         return;
       }
       try {
-        await api.patch(`/submissions/${linkedVisit.submissionId}/visit`, { doctorId: null });
-        toast.success('Other department doctor cleared');
+        await api.patch(`/submissions/${linkedVisit.submissionId}/visit`, { doctorIds: [], doctorId: null });
+        toast.success('Other department doctors cleared');
         await load();
       } catch (error) { toast.error(errorMessage(error)); }
       return;
     }
-    if (String(linkedDoctorId) === String(linkedVisit.doctorId || '')) {
-      toast.success('This doctor is already assigned');
+    if (sameDoctorIds(linkedDoctorIds, currentIds)) {
+      toast.success('These doctors are already assigned');
       return;
     }
     try {
       await api.patch(`/submissions/${linkedVisit.submissionId}/doctor`, {
-        doctorId: linkedDoctorId,
-        reason: linkedVisit.doctorId ? 'Cross-department reassignment' : 'Cross-department assignment',
+        doctorIds: linkedDoctorIds,
+        doctorId: linkedDoctorIds[0],
+        reason: currentIds.length ? 'Cross-department reassignment' : 'Cross-department assignment',
       });
-      toast.success(linkedVisit.doctorId ? 'Other department doctor reassigned' : 'Other department doctor assigned');
+      toast.success(currentIds.length ? 'Other department doctors updated' : 'Other department doctors assigned');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
   }
@@ -552,34 +575,33 @@ export default function SubmissionRecord({ id }) {
                     <p className="mb-3 text-sm font-bold text-slate-600">
                       {submission.department === 'SKIN' ? 'Skin' : submission.department === 'DENTAL' ? 'Dental' : submission.department}
                       {' · '}
-                      Current doctor: {submission.doctorName || 'Not assigned'}
+                      Current doctors: {submission.doctorName || 'Not assigned'}
                     </p>
                     <div className="grid gap-3">
-                      <SearchableSelect
-                        label="Doctor"
-                        placeholder="Select doctor"
-                        value={doctorId}
-                        onChange={(value) => setDoctorId(value ? String(value) : '')}
+                      <ProcedureMultiSelect
+                        label="Doctors"
+                        placeholder="Select doctors"
                         options={doctorOptions}
-                        clearable
+                        values={doctorIds}
+                        onChange={setDoctorIds}
                       />
                       {!doctorOptions.length && (
                         <p className="text-xs font-bold text-rose-600">No doctors are available for this department yet.</p>
                       )}
                       <Button
                         onClick={reassignDoctor}
-                        disabled={(!doctorId && !submission.doctorId) || String(doctorId || '') === String(submission.doctorId || '')}
+                        disabled={(!doctorIds.length && !assignedDoctorIds(submission).length) || sameDoctorIds(doctorIds, assignedDoctorIds(submission))}
                       >
                         <UserRoundPen size={18} />
-                        {!doctorId && submission.doctorId
-                          ? 'Clear doctor'
-                          : submission.doctorId
-                            ? 'Reassign doctor'
-                            : 'Assign doctor'}
+                        {!doctorIds.length && assignedDoctorIds(submission).length
+                          ? 'Clear doctors'
+                          : assignedDoctorIds(submission).length
+                            ? 'Update doctors'
+                            : 'Assign doctors'}
                       </Button>
                       <ProcedureMultiSelect
-                        label="Procedure"
-                        placeholder="Select procedure"
+                        label={submission.department === 'SKIN' ? 'Treatment' : 'Procedure'}
+                        placeholder={submission.department === 'SKIN' ? 'Select treatment' : 'Select procedure'}
                         options={procedureOptions}
                         values={procedureIds}
                         onChange={setProcedureIds}
@@ -606,28 +628,27 @@ export default function SubmissionRecord({ id }) {
                           <p className="mb-3 text-sm font-bold text-slate-600">
                             Same CNIC · {linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Dental'} · {linkedVisit.patientCode}
                             {' · '}
-                            Current doctor: {linkedVisit.doctorName || 'Not assigned'}
+                            Current doctors: {linkedVisit.doctorName || 'Not assigned'}
                           </p>
                           {linkedVisit.submissionId ? (
                             <div className="grid gap-3">
-                              <SearchableSelect
-                                label={`${linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Dental'} doctor`}
-                                placeholder="Select doctor"
-                                value={linkedDoctorId}
-                                onChange={(value) => setLinkedDoctorId(value ? String(value) : '')}
+                              <ProcedureMultiSelect
+                                label={`${linkedVisit.departmentCode === 'SKIN' ? 'Skin' : 'Dental'} doctors`}
+                                placeholder="Select doctors"
                                 options={linkedDoctorOptions}
-                                clearable
+                                values={linkedDoctorIds}
+                                onChange={setLinkedDoctorIds}
                               />
                               <Button
                                 onClick={assignLinkedDoctor}
-                                disabled={(!linkedDoctorId && !linkedVisit.doctorId) || String(linkedDoctorId || '') === String(linkedVisit.doctorId || '')}
+                                disabled={(!linkedDoctorIds.length && !assignedDoctorIds(linkedVisit).length) || sameDoctorIds(linkedDoctorIds, assignedDoctorIds(linkedVisit))}
                               >
                                 <UserRoundPen size={18} />
-                                {!linkedDoctorId && linkedVisit.doctorId
-                                  ? 'Clear other department doctor'
-                                  : linkedVisit.doctorId
-                                    ? 'Reassign other department doctor'
-                                    : 'Assign other department doctor'}
+                                {!linkedDoctorIds.length && assignedDoctorIds(linkedVisit).length
+                                  ? 'Clear other department doctors'
+                                  : assignedDoctorIds(linkedVisit).length
+                                    ? 'Update other department doctors'
+                                    : 'Assign other department doctors'}
                               </Button>
                             </div>
                           ) : (
@@ -873,7 +894,7 @@ export default function SubmissionRecord({ id }) {
 
       {tab === 'Patient profile' && (
         <section className="card grid gap-3 p-5 text-sm md:grid-cols-2">
-          {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', submission.weightKg ? `${submission.weightKg} kg` : ''], ['Height', formatHeight(submission.heightCm)], ['Referred by', submission.referredByOther || submission.referredByLabel], ['Doctor', submission.doctorName], ['Procedure', submission.procedure], ['Form date', submission.formDate]].map(([label, value]) => (
+          {[['Patient ID', patient.patientCode], ['Name', patient.fullName], ['Phone', patient.contactNumber], ['CNIC', patient.cnic], ['Date of birth', patient.dateOfBirth], ['Age', patient.age], ['Gender', patient.gender], ['Nationality', patient.nationality], ['Occupation', patient.occupationOther || patient.occupation], ['City', patient.city], ['Address', patient.address], ['Weight', submission.weightKg ? `${submission.weightKg} kg` : ''], ['Height', formatHeight(submission.heightCm)], ['Referred by', submission.referredByOther || submission.referredByLabel], ['Doctor', submission.doctorName], [submission.department === 'SKIN' ? 'Treatment' : 'Procedure', submission.procedure], ['Form date', submission.formDate]].map(([label, value]) => (
             <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
           ))}
           {linkedVisit && (

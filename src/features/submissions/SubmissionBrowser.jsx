@@ -83,7 +83,7 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
             { key: 'phoneNumber', header: 'Phone' },
             { key: 'department', header: 'Department' },
             { key: 'procedure', header: 'Procedure' },
-            { key: 'doctorName', header: 'Doctor' },
+            { key: 'doctorName', header: 'Doctors' },
             { key: 'formDate', header: 'Date', render: (row) => row.formDate },
             { key: 'bookingStatus', header: 'Booking', render: (row) => <Badge tone={statusTone(row.bookingStatus)}>{row.bookingStatus.replaceAll('_', ' ')}</Badge> },
             {
