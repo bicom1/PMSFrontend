@@ -50,6 +50,7 @@ export function roleLabel(role) {
     CLINIC_MANAGER: 'Clinic Manager',
     DOCTOR: 'Doctor',
     RECEPTIONIST: 'Receptionist',
+    SALES_AGENT: 'Sales Agent',
   }[role] || role;
 }
 

@@ -24,6 +24,7 @@ const EMPTY_DASHBOARD = {
   doctors: 0,
   recent: [],
   departmentStats: [],
+  formScans: [],
 };
 
 export default function DashboardScreen({ role }) {
@@ -122,16 +123,6 @@ export default function DashboardScreen({ role }) {
         <Suspense fallback={null}>
           <DashboardCharts analytics={data.analytics} />
         </Suspense>
-      )}
-      {data.departmentStats && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {data.departmentStats.map((item) => (
-            <div key={item.department} className="card p-5 transition duration-200 hover:-translate-y-0.5 hover:shadow-lg">
-              <h3 className="text-xl font-bold">{departmentLabel(item.department)}</h3>
-              <p className="mt-2 text-base font-bold text-slate-600">{item.patients} patients · {item.booked} booked · {item.notBooked} not booked</p>
-            </div>
-          ))}
-        </div>
       )}
       <div className="card p-4">
         <h2 className="mb-3 font-bold">Recent activity</h2>

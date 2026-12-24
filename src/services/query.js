@@ -92,12 +92,34 @@ export function prefetchIntake(departmentCode) {
   return Promise.allSettled(jobs);
 }
 
+const SESSION_TTL_MS = 8 * 60 * 60_000;
+const QUERY_CACHE_KEY = 'cpms.query-cache.v1';
+const PERSIST_ROOTS = new Set([
+  'dashboard',
+  'departments',
+  'procedures',
+  'master-data',
+  'form-fields',
+  'policy',
+  'directory-doctors',
+  'submissions',
+  'submission',
+  'patients',
+  'patient',
+  'reports',
+  'settings',
+  'users',
+  'audit',
+  'alerts',
+  'inbox',
+]);
+
 export function readSessionCache(key) {
   try {
     const raw = sessionStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed?.savedAt || Date.now() - parsed.savedAt > 30 * 60_000) return null;
+    if (!parsed?.savedAt || Date.now() - parsed.savedAt > SESSION_TTL_MS) return null;
     return parsed.data;
   } catch {
     return null;
@@ -110,4 +132,74 @@ export function writeSessionCache(key, data) {
   } catch {
     // quota / private mode
   }
+}
+
+function persistableQuery(query) {
+  const root = query.queryKey?.[0];
+  return query.state.status === 'success' && PERSIST_ROOTS.has(root);
+}
+
+export function restoreQueryCache() {
+  const entries = readSessionCache(QUERY_CACHE_KEY);
+  if (!Array.isArray(entries)) return;
+  entries.forEach((entry) => {
+    if (!entry?.queryKey || entry.data === undefined) return;
+    queryClient.setQueryData(entry.queryKey, entry.data, { updatedAt: entry.dataUpdatedAt || Date.now() });
+  });
+}
+
+export function startQueryCachePersistence() {
+  restoreQueryCache();
+  let timer = 0;
+  queryClient.getQueryCache().subscribe(() => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      const entries = queryClient.getQueryCache().getAll()
+        .filter(persistableQuery)
+        .slice(0, 80)
+        .map((query) => ({
+          queryKey: query.queryKey,
+          data: query.state.data,
+          dataUpdatedAt: query.state.dataUpdatedAt,
+        }));
+      writeSessionCache(QUERY_CACHE_KEY, entries);
+    }, 200);
+  });
+}
+
+export function prefetchAppRoutes() {
+  return Promise.allSettled([
+    import('../features/submissions/SubmissionBrowser.jsx'),
+    import('../features/submissions/SubmissionRecord.jsx'),
+    import('../features/patients/PatientBrowser.jsx'),
+    import('../pages/shared/PatientProfilePage.jsx'),
+    import('../features/reports/ReportScreen.jsx'),
+    import('../pages/shared/ProfilePage.jsx'),
+    import('../features/forms/FormManagementHome.jsx'),
+    import('../features/forms/FormManagementScreen.jsx'),
+    import('../features/admin/AdminScreens.jsx'),
+    import('../features/scanner/ScannerHome.jsx'),
+    import('../features/qr/QrIntakeScreen.jsx'),
+    import('../features/dashboard/DashboardCharts.jsx'),
+  ]);
+}
+
+export function prefetchSubmission(id, role) {
+  if (!id) return Promise.resolve();
+  const detailPath = role === 'DOCTOR' ? `/doctor/patients/${id}` : `/submissions/${id}`;
+  return prefetchApi(['submission', id, detailPath], detailPath);
+}
+
+export function prefetchPatient(id) {
+  if (!id) return Promise.resolve();
+  return prefetchApi(['patient', id], `/patients/${id}`);
+}
+
+export function startLiveKeepAlive() {
+  const ping = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    api.get('/health').catch(() => {});
+  };
+  ping();
+  return window.setInterval(ping, 4 * 60_000);
 }

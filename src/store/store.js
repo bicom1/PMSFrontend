@@ -9,5 +9,6 @@ export function homeFor(role) {
   if (role === 'ADMIN') return '/admin';
   if (role === 'DOCTOR') return '/doctor';
   if (role === 'RECEPTIONIST') return '/reception';
+  if (role === 'SALES_AGENT') return '/sales/reports';
   return '/manager';
 }

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../services/api.js';
+import { readSessionCache, writeSessionCache } from '../../services/query.js';
 import { errorMessage } from '../../utils/format.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
@@ -44,9 +45,10 @@ function emptyFieldForm() {
 export default function FormManagementScreen({ departmentCode, base = '/manager/form-management' }) {
   const toast = useToast();
   const queryClient = useQueryClient();
-  const [loading, setLoading] = useState(true);
-  const [fields, setFields] = useState([]);
-  const [catalog, setCatalog] = useState({});
+  const cachedForm = readSessionCache(`form-management:${departmentCode}`);
+  const [loading, setLoading] = useState(!cachedForm);
+  const [fields, setFields] = useState(cachedForm?.fields || []);
+  const [catalog, setCatalog] = useState(cachedForm?.catalog || {});
   const [preview, setPreview] = useState({});
   const [editor, setEditor] = useState(null);
   const [optionManager, setOptionManager] = useState(null);
@@ -56,18 +58,23 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
   const inactiveFields = useMemo(() => fields.filter((item) => item.isActive === false), [fields]);
 
   async function load() {
-    setLoading(true);
+    if (!fields.length) setLoading(true);
     try {
+      const cachedGet = (queryKey, url, params) => queryClient.fetchQuery({
+        queryKey,
+        queryFn: () => api.get(url, params),
+        staleTime: 10 * 60_000,
+      });
       const [fieldBody, nationalityBody, occupationBody, cityBody, referralBody, procedureBody, doctorBody, surgeryLists] = await Promise.all([
-        api.get('/form-fields', { departmentCode }),
-        api.get('/master-data', { type: 'NATIONALITY', active: 'true' }),
-        api.get('/master-data', { type: 'OCCUPATION', active: 'true' }),
-        api.get('/master-data', { type: 'CITY', active: 'true' }),
-        api.get('/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
-        api.get('/procedures', { departmentCode, active: 'true' }),
-        api.get('/directory/doctors', { departmentCode, limit: '100' }),
+        cachedGet(['form-fields', departmentCode], '/form-fields', { departmentCode }),
+        cachedGet(['master-data', 'NATIONALITY'], '/master-data', { type: 'NATIONALITY', active: 'true' }),
+        cachedGet(['master-data', 'OCCUPATION'], '/master-data', { type: 'OCCUPATION', active: 'true' }),
+        cachedGet(['master-data', 'CITY'], '/master-data', { type: 'CITY', active: 'true' }),
+        cachedGet(['master-data', 'REFERRAL_SOURCE'], '/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
+        cachedGet(['procedures', departmentCode], '/procedures', { departmentCode, active: 'true' }),
+        cachedGet(['directory-doctors', departmentCode], '/directory/doctors', { departmentCode, limit: '100' }),
         departmentCode === 'DENTAL'
-          ? Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => api.get('/master-data', { type, active: 'true' })))
+          ? Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => cachedGet(['master-data', type], '/master-data', { type, active: 'true' })))
           : Promise.resolve([]),
       ]);
       const surgery = {};
@@ -96,6 +103,23 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
         MRI_STATUS: surgery.mri || [],
         procedures: procedureBody.data || [],
         doctors: doctorBody.data || [],
+      });
+      writeSessionCache(`form-management:${departmentCode}`, {
+        fields: fieldBody.data || [],
+        catalog: {
+          NATIONALITY: nationalityBody.data || [],
+          OCCUPATION: occupationBody.data || [],
+          CITY: cityBody.data || [],
+          REFERRAL_SOURCE: referralBody.data || [],
+          GENDER: [{ value: 'Male', label: 'Male' }, { value: 'Female', label: 'Female' }, { value: 'Other', label: 'Other' }],
+          ANESTHESIA_TYPE: surgery.anesthesia || [],
+          DIET: surgery.diet || [],
+          BLOOD_TEST_STATUS: surgery.blood || [],
+          SURGERY_LOCATION: surgery.location || [],
+          MRI_STATUS: surgery.mri || [],
+          procedures: procedureBody.data || [],
+          doctors: doctorBody.data || [],
+        },
       });
     } catch (error) {
       toast.error(errorMessage(error));

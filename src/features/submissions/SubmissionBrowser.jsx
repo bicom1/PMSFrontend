@@ -5,10 +5,11 @@ import { formatWhen } from '../../utils/format.js';
 import { Badge, Button, PageHeader, RecordState, statusTone, TextInput } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { Pagination } from '../../components/common/ui.jsx';
-import { refetchWhenVisible, useApiQuery, useDebouncedValue, usePagedQuery, useQueryError } from '../../services/query.js';
+import { prefetchSubmission, refetchWhenVisible, useApiQuery, useDebouncedValue, usePagedQuery, useQueryError } from '../../services/query.js';
 
 export default function SubmissionBrowser({ title, endpoint, basePath, doctorMode = false }) {
   const navigate = useNavigate();
+  const role = useSelector((state) => state.auth.user?.role);
   const departments = useSelector((state) => state.auth.user?.departments || []);
   const departmentOptions = doctorMode && departments.length
     ? departments
@@ -72,6 +73,7 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
           rows={result?.items || []}
           rowKey={(row) => row.id}
           onRow={(row) => navigate(`${basePath}/${row.id}`)}
+          onRowHover={(row) => prefetchSubmission(row.id, role)}
           emptyTitle={doctorMode ? 'No patients assigned' : 'No submissions'}
           emptyText={doctorMode ? 'When a clinic manager or admin assigns a patient to you, it shows here.' : 'Adjust the filters or register a patient.'}
           columns={[

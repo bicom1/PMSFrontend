@@ -14,7 +14,7 @@ const authSlice = createSlice({
   name: 'auth',
   initialState: persisted
     ? { user: persisted.user, accessToken: persisted.accessToken, status: 'authenticated' }
-    : { user: null, accessToken: null, status: 'idle' },
+    : { user: null, accessToken: null, status: 'anonymous' },
   reducers: {
     setSession(state, action) {
       state.user = action.payload.user;
@@ -32,7 +32,8 @@ const authSlice = createSlice({
   extraReducers: (builder) => {
     builder
       .addCase(bootstrapAuth.pending, (state) => {
-        if (state.status !== 'authenticated') state.status = 'loading';
+        // Keep the current paint. Login and cached sessions stay visible while refresh runs.
+        if (state.status !== 'authenticated' && state.status !== 'anonymous') state.status = 'anonymous';
       })
       .addCase(bootstrapAuth.fulfilled, (state, action) => {
         state.user = action.payload.user;

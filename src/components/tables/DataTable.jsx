@@ -6,7 +6,7 @@ function cellValue(column, row) {
   return value == null || value === '' ? '—' : value;
 }
 
-export default function DataTable({ columns, rows, rowKey, loading: _loading, emptyTitle, emptyText, onRow }) {
+export default function DataTable({ columns, rows, rowKey, loading: _loading, emptyTitle, emptyText, onRow, onRowHover }) {
   if (!rows?.length) {
     return <EmptyState title={emptyTitle || 'Nothing here yet'} text={emptyText || 'Records will appear after the clinic starts using this workflow.'} />;
   }
@@ -22,6 +22,7 @@ export default function DataTable({ columns, rows, rowKey, loading: _loading, em
             key={rowKey(row)}
             className={`rounded-2xl border border-slate-200 p-4 ${row.unread ? 'bg-rose-50/80' : 'bg-slate-50'} ${onRow ? 'cursor-pointer' : ''}`}
             onClick={() => onRow?.(row)}
+            onMouseEnter={() => onRowHover?.(row)}
           >
             <dl className="space-y-2">
               {details.map((column) => (
@@ -48,7 +49,7 @@ export default function DataTable({ columns, rows, rowKey, loading: _loading, em
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={rowKey(row)} className={`border-b border-slate-100 transition duration-150 ${row.unread ? 'bg-rose-50/80' : ''} ${onRow ? 'cursor-pointer hover:bg-teal-50' : 'hover:bg-slate-50'}`} onClick={() => onRow?.(row)}>
+              <tr key={rowKey(row)} className={`border-b border-slate-100 transition duration-150 ${row.unread ? 'bg-rose-50/80' : ''} ${onRow ? 'cursor-pointer hover:bg-teal-50' : 'hover:bg-slate-50'}`} onClick={() => onRow?.(row)} onMouseEnter={() => onRowHover?.(row)}>
                 {columns.map((column) => (
                   <td key={column.key} className="whitespace-nowrap px-3 py-3 align-middle text-slate-700" onClick={column.header ? undefined : (event) => event.stopPropagation()}>
                     {cellValue(column, row)}

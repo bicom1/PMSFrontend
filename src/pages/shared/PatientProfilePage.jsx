@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { Download } from 'lucide-react';
 import { api, openProtectedFile } from '../../services/api.js';
+import { readSessionCache, writeSessionCache } from '../../services/query.js';
 import { errorMessage } from '../../utils/format.js';
 import { Badge, Button, PageHeader, statusTone, useToast } from '../../components/common/ui.jsx';
 import DocumentPanel from '../../features/documents/DocumentPanel.jsx';
@@ -11,13 +12,16 @@ export default function PatientProfilePage({ submissionBase }) {
   const { id } = useParams();
   const toast = useToast();
   const role = useSelector((state) => state.auth.user?.role);
-  const [data, setData] = useState(null);
-  const [submissions, setSubmissions] = useState([]);
-  const [documents, setDocuments] = useState(null);
+  const cachedProfile = readSessionCache(`patient-profile:${id}`);
+  const [data, setData] = useState(cachedProfile?.data || null);
+  const [submissions, setSubmissions] = useState(cachedProfile?.submissions || []);
+  const [documents, setDocuments] = useState(cachedProfile?.documents || null);
 
   async function loadDocuments() {
     const body = await api.get(`/patients/${id}/documents`);
     setDocuments(body.data);
+    const current = readSessionCache(`patient-profile:${id}`) || {};
+    writeSessionCache(`patient-profile:${id}`, { ...current, documents: body.data });
   }
 
   useEffect(() => {
@@ -38,8 +42,9 @@ export default function PatientProfilePage({ submissionBase }) {
         .filter((item) => wanted.has(item.patientCode))
         .sort((left, right) => String(right.formDate || '').localeCompare(String(left.formDate || '')));
       setSubmissions(rows);
+      writeSessionCache(`patient-profile:${id}`, { data: body.data, submissions: rows, documents: cachedProfile?.documents || null });
     }).catch((error) => toast.error(errorMessage(error)));
-    loadDocuments().catch((error) => toast.error(errorMessage(error)));
+    loadDocuments().then(() => {}).catch((error) => toast.error(errorMessage(error)));
     return () => { active = false; };
   }, [id, toast]);
 
@@ -50,7 +55,13 @@ export default function PatientProfilePage({ submissionBase }) {
       : [{ id: data.patient.id, patientCode: data.patient.patientCode, departmentCode: data.patient.departmentCode }];
   }, [data]);
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Patient profile" text="Identity, documents, and past appointments." />
+      </div>
+    );
+  }
   const patient = data.patient;
   const label = (code) => (code === 'SKIN' ? 'Skin' : code === 'DENTAL' || code === 'SURGERY' ? 'Dental' : code);
   const canUpload = role === 'ADMIN' || role === 'CLINIC_MANAGER';

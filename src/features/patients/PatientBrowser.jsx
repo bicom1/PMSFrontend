@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { api, openProtectedFile } from '../../services/api.js';
-import { usePagedQuery, useQueryError, useDebouncedValue } from '../../services/query.js';
+import { prefetchPatient, usePagedQuery, useQueryError, useDebouncedValue } from '../../services/query.js';
 import { useQueryClient } from '@tanstack/react-query';
 import { errorMessage, formatWhen } from '../../utils/format.js';
 import { Badge, Button, PageHeader, RecordState, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
@@ -144,7 +144,7 @@ export default function PatientBrowser({ basePath }) {
                   <tr
                     key={row.id}
                     className={`cursor-pointer border-b border-slate-100 transition duration-150 ${row.unread ? 'bg-rose-50/80' : ''} ${hovered?.id === row.id || selected?.id === row.id ? 'bg-teal-50' : 'hover:bg-teal-50/70'}`}
-                    onMouseEnter={() => setHovered(row)}
+                    onMouseEnter={() => { setHovered(row); prefetchPatient(row.id); }}
                     onClick={() => openPatient(row)}
                   >
                     <td className="px-3 py-3"><RecordState unread={row.unread} /></td>

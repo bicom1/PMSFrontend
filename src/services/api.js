@@ -39,7 +39,7 @@ http.interceptors.response.use(
     } catch (refreshError) {
       clearPersistedSession();
       const path = window.location.pathname || '';
-      if (!path.startsWith('/login')) window.location.assign('/login');
+      if (!path.startsWith('/login') && !path.startsWith('/q/')) window.location.assign('/login');
       return Promise.reject(refreshError);
     }
   },

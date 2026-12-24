@@ -1,4 +1,4 @@
-import { Mic, Pause, Play, Square, Save } from 'lucide-react';
+import { Mic, Pause, Play, Square, Save, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, http, loadProtectedFile } from '../../services/api.js';
 import { clinicToday, errorMessage, formatWhen } from '../../utils/format.js';
@@ -21,7 +21,9 @@ function recoveryKey(submissionId) {
 export default function VoiceDocumentation({
   submissionId,
   canEdit,
+  canDelete = false,
   recordings: initialRecordings = [],
+  remarks = [],
   onChanged,
 }) {
   const toast = useToast();
@@ -415,6 +417,30 @@ export default function VoiceDocumentation({
     }
   }
 
+  async function deleteRecording(item) {
+    if (!canDelete) return;
+    try {
+      await api.delete(`/voice-recordings/${item.id}`);
+      toast.success('Clinical remark deleted');
+      onChanged?.();
+      const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
+      setRecordings(list.data || []);
+    } catch (error) {
+      toast.error(errorMessage(error) || 'Could not delete clinical remark');
+    }
+  }
+
+  async function deleteDoctorRemark(item) {
+    if (!canDelete) return;
+    try {
+      await api.delete(`/remarks/${item.id}`);
+      toast.success('Clinical remark deleted');
+      onChanged?.();
+    } catch (error) {
+      toast.error(errorMessage(error) || 'Could not delete clinical remark');
+    }
+  }
+
   async function playRecording(item) {
     try {
       if (playbackUrl) URL.revokeObjectURL(playbackUrl);
@@ -528,6 +554,11 @@ export default function VoiceDocumentation({
                         Edit
                       </Button>
                     )}
+                    {canDelete && (
+                      <Button size="sm" variant="danger" onClick={() => deleteRecording(item)}>
+                        <Trash2 size={16} /> Delete
+                      </Button>
+                    )}
                   </div>
                 </div>
                 {editingId === item.id ? (
@@ -558,10 +589,35 @@ export default function VoiceDocumentation({
             ))}
           </div>
         ))}
-        {!recordings?.length && status === 'idle' && (
+        {!recordings?.length && !remarks?.length && status === 'idle' && (
           <p className="card p-5 text-base font-bold text-slate-600">No clinical remarks for this visit yet.</p>
         )}
       </div>
+
+      {remarks?.length > 0 && (
+        <div className="space-y-3">
+          {remarks.map((item) => {
+            const current = (item.versions || []).find((version) => version.versionNumber === item.currentVersion) || item.versions?.[0];
+            return (
+              <article key={item.id} className="card space-y-3 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wide text-slate-400">Remark given by</p>
+                    <h3 className="font-bold text-ink-900">{item.doctorName || 'Doctor'}</h3>
+                    <p className="text-sm font-bold text-slate-500">{formatWhen(item.createdAt)}</p>
+                  </div>
+                  {canDelete && (
+                    <Button size="sm" variant="danger" onClick={() => deleteDoctorRemark(item)}>
+                      <Trash2 size={16} /> Delete
+                    </Button>
+                  )}
+                </div>
+                <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-ink-900">{current?.notes || '—'}</p>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {playbackUrl && (
         <div className="card p-4">

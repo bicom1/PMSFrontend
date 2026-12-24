@@ -6,7 +6,7 @@ import ClinicLogo from '../common/ClinicLogo.jsx';
 import { useDispatch, useSelector } from 'react-redux';
 import { api } from '../../services/api.js';
 import { clearSession } from '../../store/authSlice.js';
-import { prefetchApi, prefetchIntake } from '../../services/query.js';
+import { prefetchApi, prefetchAppRoutes, prefetchIntake } from '../../services/query.js';
 
 function prefetchDestination(to, role) {
   if (!to) return;
@@ -14,21 +14,28 @@ function prefetchDestination(to, role) {
     const path = role === 'ADMIN' ? '/admin/dashboard'
       : role === 'DOCTOR' ? '/doctor/dashboard'
         : role === 'RECEPTIONIST' ? '/reception/dashboard'
-          : '/manager/dashboard';
+          : role === 'SALES_AGENT' ? '/sales/reports'
+            : '/manager/dashboard';
     prefetchApi(['dashboard', role || 'CLINIC_MANAGER'], path);
   }
   if (to.includes('/attention')) prefetchApi(['alerts', role, 'attention'], '/inbox');
   if (to.includes('/submissions') || to.includes('/consultations')) {
     const endpoint = to.includes('/doctor') ? '/doctor/patients' : '/submissions';
-    prefetchApi(['submissions', endpoint, ''], endpoint, { page: 1, limit: 20 });
+    prefetchApi(['submissions', endpoint, { page: 1, limit: 10 }], endpoint, { page: 1, limit: 10 });
   }
   if (to.includes('/patients') && !to.includes('/new')) {
-    prefetchApi(['patients', ''], '/patients', { page: 1, limit: 20 });
+    prefetchApi(['patients', { page: 1, limit: 10 }], '/patients', { page: 1, limit: 10 });
   }
+  if (to.includes('/reports')) {
+    prefetchApi(['reports', { limit: 10, page: 1 }], '/reports', { limit: 10, page: 1 });
+  }
+  if (to.includes('/audit')) prefetchApi(['audit', 1, '', '', ''], '/audit-logs', { page: 1, limit: 20 });
+  prefetchAppRoutes();
   if (to.includes('/patients/new')) {
     prefetchIntake('SKIN');
     prefetchIntake('DENTAL');
   }
+  if (to.includes('/scanner')) import('../../features/scanner/ScannerHome.jsx');
   if (to.includes('/form-management')) {
     import('../../features/forms/FormManagementHome.jsx');
     import('../../features/forms/FormManagementScreen.jsx');

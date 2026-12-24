@@ -19,6 +19,9 @@
     </style>
     <script>
       fetch('/api/health', { credentials: 'omit' }).catch(function () {});
+      fetch('/api/branding', { credentials: 'omit' }).catch(function () {});
+      if (location.pathname.indexOf('/q/skin') === 0) fetch('/api/public/intake/SKIN', { credentials: 'omit' }).catch(function () {});
+      if (location.pathname.indexOf('/q/dental') === 0 || location.pathname.indexOf('/q/surgery') === 0) fetch('/api/public/intake/DENTAL', { credentials: 'omit' }).catch(function () {});
     </script>
   </head>
   <body>

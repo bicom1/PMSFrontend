@@ -1,6 +1,6 @@
-import { Send } from 'lucide-react';
+import { ScanLine, Send } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -12,6 +12,7 @@ import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } f
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
 import { departmentLabel, isDentalDepartment, normalizeDepartmentCode } from '../../utils/departments.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
+import ProcedureMultiSelect from '../../components/common/ProcedureMultiSelect.jsx';
 
 function optionsOf(items) {
   return (items || []).map((item) => ({
@@ -81,8 +82,9 @@ function buildSchema(fields) {
     : z.union([z.coerce.number().min(36).max(96), z.literal(''), z.nan()]).optional();
 
   shape.referredBy = required('referredBy') ? z.string().min(1, 'Referral source is required') : optionalString;
-  shape.doctorId = required('doctorId') ? z.string().min(1, 'Select a doctor') : optionalString;
-  shape.procedureId = required('procedureId') ? z.string().min(1, 'Select a procedure') : optionalString;
+  shape.procedureIds = required('procedureId')
+    ? z.array(z.string()).min(1, 'Select at least one procedure')
+    : z.array(z.string()).optional();
   shape.formDate = required('formDate')
     ? z.string().min(10, 'Form date is required').refine((value) => value <= clinicToday(), 'Form date cannot be in the future')
     : optionalString;
@@ -104,18 +106,76 @@ const SECTION_TITLE = {
   details: 'Department details',
 };
 
-export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
+function catalogFromLists({ occupations, nationalities, cities, referrals, surgery }) {
+  return {
+    occupations: occupations || [],
+    nationalities: nationalities || [],
+    cities: cities || [],
+    referrals: referrals || [],
+    surgery: surgery || {},
+    GENDER: genders,
+    WEIGHT: weights,
+    HEIGHT: heights,
+    FOLLOW_UP: followUpOptions,
+    NATIONALITY: nationalities || [],
+    OCCUPATION: occupations || [],
+    CITY: cities || [],
+    REFERRAL_SOURCE: referrals || [],
+    ANESTHESIA_TYPE: surgery?.anesthesia || surgery?.ANESTHESIA_TYPE || [],
+    DIET: surgery?.diet || surgery?.DIET || [],
+    BLOOD_TEST_STATUS: surgery?.blood || surgery?.BLOOD_TEST_STATUS || [],
+    SURGERY_LOCATION: surgery?.location || surgery?.SURGERY_LOCATION || [],
+    MRI_STATUS: surgery?.mri || surgery?.MRI_STATUS || [],
+  };
+}
+
+function readIntakeSnapshot(departmentCode, publicMode) {
+  const cached = readSessionCache(publicMode ? `public-intake:${departmentCode}` : `staff-intake:${departmentCode}`);
+  if (!cached) return null;
+  if (publicMode) {
+    const catalogData = cached.catalog || {};
+    return {
+      formFields: cached.formFields || [],
+      policy: cached.policy || null,
+      doctors: cached.doctors || [],
+      procedures: cached.procedures || [],
+      catalog: catalogFromLists({
+        occupations: catalogData.occupations,
+        nationalities: catalogData.nationalities,
+        cities: catalogData.cities,
+        referrals: catalogData.referrals,
+        surgery: catalogData,
+      }),
+    };
+  }
+  return {
+    formFields: cached.formFields || [],
+    policy: cached.policyBody?.data || null,
+    doctors: cached.doctorList || [],
+    procedures: cached.procedureBody?.data || [],
+    catalog: catalogFromLists({
+      occupations: cached.occupationBody?.data,
+      nationalities: cached.nationalityBody?.data,
+      cities: cached.cityBody?.data,
+      referrals: cached.referralBody?.data,
+      surgery: cached.surgery,
+    }),
+  };
+}
+
+export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMode = false }) {
   const departmentCode = normalizeDepartmentCode(rawDepartmentCode);
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
-  const [loading, setLoading] = useState(true);
-  const [formFields, setFormFields] = useState([]);
-  const [catalog, setCatalog] = useState({});
-  const [doctors, setDoctors] = useState([]);
-  const [procedures, setProcedures] = useState([]);
-  const [policy, setPolicy] = useState(null);
+  const cachedSnapshot = readIntakeSnapshot(departmentCode, publicMode);
+  const [loading, setLoading] = useState(!cachedSnapshot);
+  const [formFields, setFormFields] = useState(cachedSnapshot?.formFields || []);
+  const [catalog, setCatalog] = useState(cachedSnapshot?.catalog || {});
+  const [doctors, setDoctors] = useState(cachedSnapshot?.doctors || []);
+  const [procedures, setProcedures] = useState(cachedSnapshot?.procedures || []);
+  const [policy, setPolicy] = useState(cachedSnapshot?.policy || null);
   const [identity, setIdentity] = useState(null);
   const [mode, setMode] = useState('new');
   const [existingId, setExistingId] = useState('');
@@ -125,8 +185,49 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
   const [customValues, setCustomValues] = useState({});
   const [conflictOpen, setConflictOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submittedCode, setSubmittedCode] = useState('');
+  const [qrOpenId, setQrOpenId] = useState('');
+  const staffBase = location.pathname.startsWith('/admin/')
+    ? '/admin'
+    : location.pathname.startsWith('/reception/')
+      ? '/reception'
+      : '/manager';
+  const scannerPath = `${staffBase}/scanner/${normalizeDepartmentCode(departmentCode) === 'SKIN' ? 'skin' : 'dental'}`;
 
-  const activeFields = useMemo(() => (formFields || []).filter((field) => field.isActive !== false), [formFields]);
+  useEffect(() => {
+    if (!publicMode) return undefined;
+    let active = true;
+    const storageKey = `qr-open:${departmentCode}`;
+    const existingId = sessionStorage.getItem(storageKey) || '';
+    api.post('/public/intake/open', { departmentCode, ...(existingId ? { openId: existingId } : {}) })
+      .then((payload) => {
+        if (!active) return;
+        const id = payload.data?.id || '';
+        setQrOpenId(id);
+        if (id) sessionStorage.setItem(storageKey, id);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [departmentCode, publicMode]);
+
+  async function markQrFilled(submissionId) {
+    const openId = qrOpenId || sessionStorage.getItem(`qr-open:${departmentCode}`) || '';
+    if (!publicMode || !openId || !submissionId) return;
+    try {
+      await api.post(`/public/intake/open/${openId}/fill`, { submissionId });
+      sessionStorage.removeItem(`qr-open:${departmentCode}`);
+    } catch {
+      // The visit is already saved. Staff can still see the scan until it is marked filled.
+    }
+  }
+
+  const activeFields = useMemo(() => (formFields || []).filter((field) => {
+    if (field.isActive === false) return false;
+    if (field.key === 'doctorId') return false;
+    if (field.key === 'xyz' || String(field.label || '').trim().toLowerCase() === 'xyz') return false;
+    if (publicMode && (field.key === 'referredBy' || field.key === 'formDate')) return false;
+    return true;
+  }), [formFields, publicMode]);
   const schema = useMemo(() => buildSchema(activeFields), [activeFields]);
 
   const form = useForm({
@@ -139,8 +240,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
       occupation: '',
       city: '',
       referredBy: '',
-      doctorId: '',
-      procedureId: '',
+      procedureIds: [],
       weightKg: '',
       heightCm: '',
       followUpSessions: '',
@@ -160,10 +260,53 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
   const watchedCnic = watch('cnic');
   const age = useMemo(() => calculateAge(dob), [dob]);
 
+  function applyPublicBundle(data) {
+    setFormFields(data.formFields || []);
+    setPolicy(data.policy);
+    setDoctors(data.doctors || []);
+    setProcedures(data.procedures || []);
+    const catalogData = data.catalog || {};
+    setCatalog({
+      occupations: catalogData.occupations || [],
+      nationalities: catalogData.nationalities || [],
+      cities: catalogData.cities || [],
+      referrals: catalogData.referrals || [],
+      GENDER: genders,
+      WEIGHT: weights,
+      HEIGHT: heights,
+      FOLLOW_UP: followUpOptions,
+      NATIONALITY: catalogData.nationalities || [],
+      OCCUPATION: catalogData.occupations || [],
+      CITY: catalogData.cities || [],
+      REFERRAL_SOURCE: catalogData.referrals || [],
+      ANESTHESIA_TYPE: catalogData.ANESTHESIA_TYPE || [],
+      DIET: catalogData.DIET || [],
+      BLOOD_TEST_STATUS: catalogData.BLOOD_TEST_STATUS || [],
+      SURGERY_LOCATION: catalogData.SURGERY_LOCATION || [],
+      MRI_STATUS: catalogData.MRI_STATUS || [],
+    });
+    const pakistan = (catalogData.nationalities || []).find((item) => item.value === 'pakistan');
+    if (pakistan) setValue('nationality', pakistan.value);
+  }
+
   useEffect(() => {
     let active = true;
     async function load() {
       try {
+        if (publicMode) {
+          const cacheKey = `public-intake:${departmentCode}`;
+          const cachedBundle = readSessionCache(cacheKey);
+          if (cachedBundle) {
+            applyPublicBundle(cachedBundle);
+            if (active) setLoading(false);
+          }
+          const bundle = await api.get(`/public/intake/${departmentCode}`);
+          if (!active) return;
+          const data = bundle.data;
+          writeSessionCache(cacheKey, data);
+          applyPublicBundle(data);
+          return;
+        }
         const cacheKey = `staff-intake:${departmentCode}`;
         const cachedBundle = readSessionCache(cacheKey);
         const applyStaffBundle = ({
@@ -263,7 +406,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
     }
     load();
     return () => { active = false; };
-  }, [departmentCode, queryClient, setValue, toast]);
+  }, [departmentCode, publicMode, queryClient, setValue, toast]);
 
   useEffect(() => {
     if (loading) return;
@@ -280,7 +423,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
     const values = form.getValues();
     if (nameError(values.fullName) || phoneError(values.contactNumber) || cnicError(values.cnic)) return;
     try {
-      const body = await api.post('/patients/identify', {
+      const body = await api.post(publicMode ? '/public/intake/identify' : '/patients/identify', {
         departmentCode,
         fullName: values.fullName,
         contactNumber: values.contactNumber,
@@ -382,8 +525,8 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
         heightCm: values.heightCm === '' || values.heightCm == null || Number.isNaN(Number(values.heightCm)) ? null : Number(values.heightCm),
         referredBy: values.referredBy || '',
         referredByOther: values.referredByOther || '',
-        doctorId: values.doctorId || undefined,
-        procedureId: values.procedureId || undefined,
+        procedureIds: values.procedureIds || [],
+        procedureId: values.procedureIds?.[0] || undefined,
         formDate: values.formDate || clinicToday(),
       },
     };
@@ -405,11 +548,16 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
     }
     setSubmitting(true);
     try {
-      const body = await api.post('/submissions', payload);
+      const body = await api.post(publicMode ? '/public/intake' : '/submissions', payload);
       toast.success(`Form submitted. ${body.data.patient.patientCode}`);
+      markQrFilled(body.data.submission?.id);
       queryClient.invalidateQueries({ queryKey: ['submissions'] });
       queryClient.invalidateQueries({ queryKey: ['alerts'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      if (publicMode) {
+        setSubmittedCode(body.data.patient.patientCode);
+        return;
+      }
       const chooser = location.pathname.startsWith('/admin/')
         ? '/admin/patients/new'
         : location.pathname.startsWith('/reception/')
@@ -432,12 +580,17 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
             acceptPhoneUpdate: true,
             confirmIdentityLink: true,
           };
-          const body = await api.post('/submissions', retry);
+          const body = await api.post(publicMode ? '/public/intake' : '/submissions', retry);
           toast.success(`Form submitted. ${body.data.patient.patientCode}`);
+          markQrFilled(body.data.submission?.id);
           queryClient.invalidateQueries({ queryKey: ['submissions'] });
           queryClient.invalidateQueries({ queryKey: ['alerts'] });
           queryClient.invalidateQueries({ queryKey: ['dashboard'] });
           queryClient.invalidateQueries({ queryKey: ['patients'] });
+          if (publicMode) {
+            setSubmittedCode(body.data.patient.patientCode);
+            return;
+          }
           const chooser = location.pathname.startsWith('/admin/')
             ? '/admin/patients/new'
             : location.pathname.startsWith('/reception/')
@@ -534,7 +687,20 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
         </Field>
       );
     }
-    if (field.fieldType === 'select' || field.fieldType === 'doctor' || field.fieldType === 'procedure') {
+    if (field.fieldType === 'procedure' || field.key === 'procedureId') {
+      return (
+        <ProcedureMultiSelect
+          key={field.key}
+          label={field.label || 'Procedure'}
+          placeholder={field.placeholder || 'Select procedure'}
+          options={fieldOptions(field)}
+          values={watch('procedureIds') || []}
+          onChange={(next) => setValue('procedureIds', next, { shouldValidate: true })}
+          error={errors.procedureIds?.message}
+        />
+      );
+    }
+    if (field.fieldType === 'select' || field.fieldType === 'doctor') {
       return (
         <div key={field.key} className="space-y-1">
           <SearchableSelect
@@ -569,8 +735,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
           {field.key === 'referredBy' && catalog.referrals?.find((item) => item.value === referredBy)?.allowOther && (
             <Field label="Other referral"><TextInput {...register('referredByOther')} /></Field>
           )}
-          {field.key === 'doctorId' && !doctors.length && <p className="text-xs font-bold text-rose-600">No doctors are assigned to this department yet.</p>}
-          {field.key === 'procedureId' && !procedures.length && <p className="text-xs font-bold text-rose-600">No procedures are available for this department yet.</p>}
         </div>
       );
     }
@@ -608,9 +772,33 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
   const sections = ['identification', 'personal', 'visit', 'details']
     .filter((section) => activeFields.some((field) => field.section === section));
 
-  // Wait until fields + policy are ready so we never flash header/policy alone.
-  if (loading) return null;
+  if (publicMode && submittedCode) {
+    return (
+      <div className="mx-auto max-w-xl space-y-5">
+        <PageHeader title="Registration complete" text={`${departmentLabel(departmentCode)} patient form submitted.`} />
+        <div className="card space-y-4 p-6 text-center">
+          <p className="text-base font-bold text-slate-600">Patient ID</p>
+          <p className="text-3xl font-bold text-ink-900">{submittedCode}</p>
+          <p className="text-sm font-bold text-slate-600">Please keep this ID for the clinic desk.</p>
+          <Button className="w-full" onClick={() => { setSubmittedCode(''); form.reset(); setIdentity(null); setMode('new'); setExistingId(''); setCustomValues({}); }}>Register another patient</Button>
+        </div>
+      </div>
+    );
+  }
+
   if (!activeFields.length || !policy) {
+    if (loading) {
+      return (
+        <div className={`space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
+          <PageHeader
+            title={`${departmentLabel(departmentCode)} department form`}
+            text={publicMode
+              ? `This QR opened only the ${departmentLabel(departmentCode)} form. Fill your details and submit.`
+              : 'Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department.'}
+          />
+        </div>
+      );
+    }
     return (
       <div className="card space-y-3 p-5">
         <p className="text-base font-bold text-slate-700">The form could not be loaded. Check your connection and try again.</p>
@@ -620,15 +808,25 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode }) {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+    <form onSubmit={handleSubmit(onSubmit)} className={`space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
       <PageHeader
         title={`${departmentLabel(departmentCode)} department form`}
-        text="Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department."
+        text={publicMode
+          ? `This QR opened only the ${departmentLabel(departmentCode)} form. Fill your details and submit.`
+          : 'Register a visit. The same name, CNIC, and mobile number stay one person, including a visit in the other department.'}
+        actions={publicMode ? null : (
+          <Link
+            to={scannerPath}
+            className="inline-flex h-12 items-center justify-center gap-2 rounded-xl bg-white px-4 font-bold text-ink-900"
+          >
+            <ScanLine size={18} /> Scan code
+          </Link>
+        )}
       />
 
       {sections.map((section) => (
         <section key={section} className={`card gap-4 p-4 sm:p-5 ${section === 'identification' || section === 'details' ? 'space-y-4' : 'grid sm:grid-cols-2'}`}>
-          <h2 className={`text-xl font-bold text-ink-900 ${section === 'identification' || section === 'details' ? '' : 'sm:col-span-2'}`}>{SECTION_TITLE[section]}</h2>
+          <h2 className={`text-xl font-bold text-ink-900 ${section === 'identification' || section === 'details' ? '' : 'sm:col-span-2'}`}>{section === 'visit' && publicMode ? 'Visit' : SECTION_TITLE[section]}</h2>
           <div className={section === 'identification' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : section === 'details' ? 'grid gap-4 md:grid-cols-2' : 'contents'}>
             {activeFields.filter((field) => field.section === section).map((field) => renderField(field))}
           </div>

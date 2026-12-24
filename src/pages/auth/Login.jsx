@@ -9,12 +9,13 @@ import { Lock, Mail, LogIn } from 'lucide-react';
 import { Button, Field, IconInput } from '../../components/common/ui.jsx';
 import AuthCard from './AuthCard.jsx';
 import PasswordField from './PasswordField.jsx';
-import { prefetchApi, prefetchIntake } from '../../services/query.js';
+import { prefetchApi, prefetchAppRoutes, prefetchIntake } from '../../services/query.js';
 
 function dashboardPath(role) {
   if (role === 'ADMIN') return '/admin/dashboard';
   if (role === 'DOCTOR') return '/doctor/dashboard';
   if (role === 'RECEPTIONIST') return '/reception/dashboard';
+  if (role === 'SALES_AGENT') return '/sales/reports';
   return '/manager/dashboard';
 }
 
@@ -32,6 +33,8 @@ export default function Login() {
 
   useEffect(() => {
     api.get('/health').catch(() => {});
+    api.get('/branding').catch(() => {});
+    prefetchAppRoutes();
   }, []);
 
   if (status === 'authenticated') return <Navigate to={homeFor(user.role)} replace />;
@@ -44,11 +47,13 @@ export default function Login() {
       const body = await api.post('/auth/login', { email, password });
       dispatch(setSession(body.data));
       const role = body.data.user.role;
-      prefetchApi(['dashboard', role], dashboardPath(role));
-      if (role !== 'DOCTOR') {
+      if (role !== 'SALES_AGENT') prefetchApi(['dashboard', role], dashboardPath(role));
+      if (role === 'SALES_AGENT') prefetchApi(['reports', { page: 1, limit: 10 }], '/reports', { page: 1, limit: 10 });
+      if (role !== 'DOCTOR' && role !== 'SALES_AGENT') {
         prefetchIntake('SKIN');
         prefetchIntake('DENTAL');
       }
+      prefetchAppRoutes();
       navigate(homeFor(role));
     } catch (err) {
       const offline = !err.response && (err.code === 'ERR_NETWORK' || err.message?.includes('Network'));

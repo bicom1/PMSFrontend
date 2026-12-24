@@ -3,9 +3,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSelector } from 'react-redux';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
+import { readSessionCache, writeSessionCache } from '../../services/query.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
 import { Badge, Button, Field, PageHeader, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
+import ProcedureMultiSelect from '../../components/common/ProcedureMultiSelect.jsx';
 import DocumentPanel from '../documents/DocumentPanel.jsx';
 import VoiceDocumentation from '../voice/VoiceDocumentation.jsx';
 
@@ -45,14 +47,16 @@ export default function SubmissionRecord({ id }) {
   const queryClient = useQueryClient();
   const userRole = useSelector((state) => state.auth.user?.role);
   const detailPath = userRole === 'DOCTOR' ? `/doctor/patients/${id}` : `/submissions/${id}`;
-  const [record, setRecord] = useState(null);
+  const cachedRecord = queryClient.getQueryData(['submission', id, detailPath])?.data
+    || readSessionCache(`submission:${id}:${detailPath}`);
+  const [record, setRecord] = useState(cachedRecord || null);
   const [tab, setTab] = useState('Overview');
   const [doctors, setDoctors] = useState([]);
   const [procedures, setProcedures] = useState([]);
   const [referrals, setReferrals] = useState([]);
-  const [remark, setRemark] = useState('');
+  const [remark, setRemark] = useState(cachedRecord?.submission?.operationalRemark || '');
   const [doctorId, setDoctorId] = useState('');
-  const [procedureId, setProcedureId] = useState('');
+  const [procedureIds, setProcedureIds] = useState([]);
   const [referredBy, setReferredBy] = useState('');
   const [referredByOther, setReferredByOther] = useState('');
   const [formDate, setFormDate] = useState('');
@@ -83,9 +87,13 @@ export default function SubmissionRecord({ id }) {
 
   function applyRecord(body) {
     setRecord(body.data);
+    writeSessionCache(`submission:${id}:${detailPath}`, body.data);
     setRemark(body.data.submission.operationalRemark || '');
     setDoctorId(body.data.submission.doctorId ? String(body.data.submission.doctorId) : '');
-    setProcedureId(body.data.submission.procedureId ? String(body.data.submission.procedureId) : '');
+    const savedProcedures = body.data.submission.procedureIds?.length
+      ? body.data.submission.procedureIds.map((item) => String(item))
+      : (body.data.submission.procedureId ? [String(body.data.submission.procedureId)] : []);
+    setProcedureIds(savedProcedures);
     setReferredBy(body.data.submission.referredBy || '');
     setReferredByOther(body.data.submission.referredByOther || '');
     setFormDate(body.data.submission.formDate || '');
@@ -105,7 +113,9 @@ export default function SubmissionRecord({ id }) {
     const definitions = body.data.departmentFields?.length
       ? body.data.departmentFields
       : (body.data.skinDetails?.fields || []).map((field) => ({ key: field.key, label: field.label }));
-    setSkinForm(definitions.map((field) => ({
+    setSkinForm(definitions
+      .filter((field) => field.key !== 'xyz' && String(field.label || '').trim().toLowerCase() !== 'xyz')
+      .map((field) => ({
       key: field.key,
       label: field.label,
       value: savedSkin.has(field.key) ? savedSkin.get(field.key) : '',
@@ -124,6 +134,7 @@ export default function SubmissionRecord({ id }) {
     // Paint instantly from cache, then refresh in the background.
     const cached = queryClient.getQueryData(['submission', id, detailPath]);
     if (cached?.data) applyRecord(cached);
+    else if (cachedRecord) applyRecord({ data: cachedRecord });
     // Always hit the API so staff review (shared unread) is marked when either admin or manager opens.
     // Doctors load via /doctor/patients so assigned doctors always receive department form details.
     async function refresh(silent = false) {
@@ -226,9 +237,9 @@ export default function SubmissionRecord({ id }) {
   );
   const procedureOptions = useMemo(
     () => (procedures || [])
-      .filter((item) => !submission || item.departmentCode === submission.department || String(item._id || item.id) === String(procedureId))
+      .filter((item) => !submission || item.departmentCode === submission.department || procedureIds.includes(String(item._id || item.id)))
       .map((item) => ({ value: String(item._id || item.id), label: item.name })),
-    [procedures, submission, procedureId],
+    [procedures, submission, procedureIds],
   );
   const referralOptions = useMemo(
     () => (referrals || []).map((item) => ({ value: String(item.value), label: item.label })),
@@ -268,7 +279,13 @@ export default function SubmissionRecord({ id }) {
     }));
   }, [doctors, linkedVisit, linkedDoctorId]);
 
-  if (!record) return null;
+  if (!record) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Patient record" text="Visit details, documents, and remarks." />
+      </div>
+    );
+  }
   const isSurgeryVisit = submission.department === 'DENTAL' || submission.department === 'SURGERY' || Boolean(record.surgeryDetails);
   const isSkinVisit = submission.department === 'SKIN' || Boolean(record.skinDetails);
   // Managers/admins can add or update surgery department fields on overview (same staff gate as visit details).
@@ -282,7 +299,9 @@ export default function SubmissionRecord({ id }) {
   );
   const skinDisplayFields = skinForm.length
     ? skinForm
-    : (record.skinDetails?.fields || []).map((field) => ({ key: field.key, label: field.label, value: field.value || '' }));
+    : (record.skinDetails?.fields || [])
+      .filter((field) => field.key !== 'xyz' && String(field.label || '').trim().toLowerCase() !== 'xyz')
+      .map((field) => ({ key: field.key, label: field.label, value: field.value || '' }));
   // Assigned doctors, managers, and admins can view Skin/Dental department form details.
   const canViewDepartmentDetails = Boolean(
     capabilities.canViewDepartmentDetails
@@ -302,16 +321,21 @@ export default function SubmissionRecord({ id }) {
   );
   const visibleTabs = tabs.filter((item) => {
     if (item === 'Prescriptions') return capabilities.canViewClinical;
-    if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? (userRole === 'DOCTOR' || userRole === 'ADMIN');
+    if (item === 'Clinical remarks') return capabilities.canViewClinicalRemarks ?? (userRole === 'DOCTOR' || userRole === 'ADMIN' || userRole === 'CLINIC_MANAGER');
     return true;
   });
 
   async function saveBooking(status) {
+    const previous = record;
+    setRecord((current) => (current ? { ...current, submission: { ...current.submission, bookingStatus: status } } : current));
+    toast.success(status === 'BOOKED' ? 'Marked booked' : 'Marked not booked');
     try {
       await api.patch(`/submissions/${id}/booking`, { status, remark });
-      toast.success(status === 'BOOKED' ? 'Marked booked' : 'Marked not booked');
-      await load();
-    } catch (error) { toast.error(errorMessage(error)); }
+      load();
+    } catch (error) {
+      setRecord(previous);
+      toast.error(errorMessage(error));
+    }
   }
 
   async function reassignDoctor() {
@@ -345,7 +369,8 @@ export default function SubmissionRecord({ id }) {
     try {
       await api.patch(`/submissions/${id}/visit`, {
         doctorId: doctorId || null,
-        procedureId: procedureId || null,
+        procedureIds,
+        procedureId: procedureIds[0] || null,
         referredBy: referredBy || '',
         referredByOther: referredByOther || '',
         formDate: formDate || '',
@@ -358,11 +383,16 @@ export default function SubmissionRecord({ id }) {
   }
 
   async function saveRemark() {
+    const previous = record;
+    setRecord((current) => (current ? { ...current, submission: { ...current.submission, operationalRemark: remark } } : current));
+    toast.success('Clinic manager remark saved');
     try {
       await api.patch(`/submissions/${id}/operational-remark`, { text: remark });
-      toast.success('Clinical remark saved');
-      await load();
-    } catch (error) { toast.error(errorMessage(error)); }
+      load();
+    } catch (error) {
+      setRecord(previous);
+      toast.error(errorMessage(error));
+    }
   }
 
   async function assignLinkedDoctor() {
@@ -547,12 +577,12 @@ export default function SubmissionRecord({ id }) {
                             ? 'Reassign doctor'
                             : 'Assign doctor'}
                       </Button>
-                      <SearchableSelect
+                      <ProcedureMultiSelect
                         label="Procedure"
                         placeholder="Select procedure"
-                        value={procedureId}
-                        onChange={(value) => setProcedureId(value ? String(value) : '')}
                         options={procedureOptions}
+                        values={procedureIds}
+                        onChange={setProcedureIds}
                       />
                       <SearchableSelect
                         label="Referred by"
@@ -620,22 +650,22 @@ export default function SubmissionRecord({ id }) {
               <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><StickyNote size={20} /></span>
                 <div>
-                  <h2 className="text-xl font-bold text-ink-900">Clinical remarks</h2>
+                  <h2 className="text-xl font-bold text-ink-900">Clinic manager remarks</h2>
                   <p className="text-base font-bold text-slate-600">
                     {canEditClinicalNote
-                      ? 'Clinic staff can add notes for the assigned doctor'
-                      : 'Notes from clinic staff for this visit'}
+                      ? 'Clinic manager notes for this visit'
+                      : 'Notes from the clinic manager for this visit'}
                   </p>
                 </div>
               </div>
               <div className="space-y-4 p-5">
                 {canEditClinicalNote ? (
                   <div className="space-y-3">
-                    <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} placeholder="Add a clinical note for the doctor" />
-                    <Button onClick={saveRemark} disabled={!remark.trim() || remark.trim() === (submission.operationalRemark || '')}>Save clinical remark</Button>
+                    <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} placeholder="Add a clinic manager remark" />
+                    <Button onClick={saveRemark} disabled={!remark.trim() || remark.trim() === (submission.operationalRemark || '')}>Save clinic manager remark</Button>
                   </div>
                 ) : (
-                  <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-ink-900">{submission.operationalRemark || 'No clinical remark yet.'}</p>
+                  <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-ink-900">{submission.operationalRemark || 'No clinic manager remark yet.'}</p>
                 )}
                 {(capabilities.canUpdateConsultation || capabilities.canEditClinical) && (
                   <div className="rounded-2xl border border-slate-200 p-4">
@@ -648,14 +678,19 @@ export default function SubmissionRecord({ id }) {
                     </p>
                     <Button onClick={async () => {
                       const next = submission.consultationStatus === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
+                      const previous = record;
+                      setRecord((current) => (current ? { ...current, submission: { ...current.submission, consultationStatus: next } } : current));
+                      toast.success(next === 'COMPLETED' ? 'Consultation marked complete' : 'Consultation reopened as pending');
                       try {
                         const path = capabilities.canEditClinical
                           ? `/doctor/patients/${id}/consultation`
                           : `/submissions/${id}/consultation`;
                         await api.patch(path, { status: next });
-                        toast.success(next === 'COMPLETED' ? 'Consultation marked complete' : 'Consultation reopened as pending');
-                        await load();
-                      } catch (error) { toast.error(errorMessage(error)); }
+                        load();
+                      } catch (error) {
+                        setRecord(previous);
+                        toast.error(errorMessage(error));
+                      }
                     }}>
                       {submission.consultationStatus === 'COMPLETED' ? 'Reopen consultation' : 'Mark consultation complete'}
                     </Button>
@@ -873,7 +908,7 @@ export default function SubmissionRecord({ id }) {
           )}
           {canViewClinicalNote && (
             <div className="md:col-span-2 rounded-xl bg-slate-50 px-4 py-3">
-              <p className="text-slate-400">Clinical remark</p>
+              <p className="text-slate-400">Clinic manager remark</p>
               <p className="font-bold text-slate-800">{submission.operationalRemark || '—'}</p>
             </div>
           )}
@@ -920,7 +955,7 @@ export default function SubmissionRecord({ id }) {
                       </div>
                       {open && (
                         <div className="mt-4 grid gap-3 text-sm md:grid-cols-2">
-                          {[['Weight', item.weightKg ? `${item.weightKg} kg` : ''], ['Height', formatHeight(item.heightCm)], ['Age at visit', item.ageAtSubmission], ['Referred by', item.referredByOther || item.referredByLabel], ['Booked', formatWhen(item.bookedAt)], ['Clinical remark', item.operationalRemark]].map(([label, value]) => (
+                          {[['Weight', item.weightKg ? `${item.weightKg} kg` : ''], ['Height', formatHeight(item.heightCm)], ['Age at visit', item.ageAtSubmission], ['Referred by', item.referredByOther || item.referredByLabel], ['Booked', formatWhen(item.bookedAt)], ['Clinic manager remark', item.operationalRemark]].map(([label, value]) => (
                             <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
                               <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
                               <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
@@ -1016,7 +1051,9 @@ export default function SubmissionRecord({ id }) {
         <VoiceDocumentation
           submissionId={id}
           canEdit={capabilities.canEditClinical}
+          canDelete={Boolean(capabilities.canDeleteClinicalRemarks)}
           recordings={record.voiceRecordings || []}
+          remarks={record.remarks || []}
           onChanged={load}
         />
       )}

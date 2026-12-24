@@ -1,7 +1,7 @@
 import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useApiQuery } from '../../services/query.js';
+import { readSessionCache, useApiQuery, writeSessionCache } from '../../services/query.js';
 import { api } from '../../services/api.js';
 import { errorMessage, formatWhen, roleLabel } from '../../utils/format.js';
 import { Badge, Button, Field, Modal, PageHeader, Pagination, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
@@ -14,7 +14,7 @@ function useLoad(queryKey, loader, { paged = false } = {}) {
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => loader(signal),
-    placeholderData: paged ? keepPreviousData : undefined,
+    placeholderData: keepPreviousData,
   });
   useEffect(() => {
     if (query.error) toast.error(errorMessage(query.error));
@@ -35,7 +35,9 @@ export function UserAdmin({ role, title }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const accountRole = role || form.role;
   const isReceptionist = accountRole === 'RECEPTIONIST';
+  const isSalesAgent = accountRole === 'SALES_AGENT';
   const isDoctor = accountRole === 'DOCTOR';
+  const hideDepartments = ['CLINIC_MANAGER', 'RECEPTIONIST', 'SALES_AGENT'].includes(role);
 
   function refreshDoctorLists() {
     queryClient.invalidateQueries({ queryKey: ['directory-doctors'] });
@@ -61,7 +63,7 @@ export function UserAdmin({ role, title }) {
         departments: isDoctor ? form.departments : [],
         email: form.email.trim(),
       });
-      toast.success(isReceptionist ? 'Receptionist created' : 'Account created');
+      toast.success(isReceptionist ? 'Receptionist created' : isSalesAgent ? 'Sales agent created' : 'Account created');
       setForm({ username: '', password: '', fullName: '', email: '', role: role || 'ADMIN', departments: [] });
       setFieldErrors({});
       setOpen(false);
@@ -91,25 +93,31 @@ export function UserAdmin({ role, title }) {
       ? 'Clinic managers sign in with email and password. They are separate from doctors.'
       : role === 'RECEPTIONIST'
         ? 'Receptionists sign in with email and password. They only get dashboard, new patient form, and logout.'
-        : 'Only an administrator can create another administrator, a clinic manager, a doctor, or a receptionist.';
+        : role === 'SALES_AGENT'
+          ? 'Sales agents sign in with email and password. They can only view reports, download reports, and view audit logs.'
+          : 'Only an administrator can create another administrator, a clinic manager, a doctor, a receptionist, or a sales agent.';
   const addLabel = role === 'DOCTOR'
     ? 'Add doctor'
     : role === 'CLINIC_MANAGER'
       ? 'Add clinic manager'
       : role === 'RECEPTIONIST'
         ? 'Add receptionist'
-        : 'New account';
+        : role === 'SALES_AGENT'
+          ? 'Add sales agent'
+          : 'New account';
   const modalTitle = isDoctor
     ? 'Add doctor'
     : accountRole === 'CLINIC_MANAGER'
       ? 'Add clinic manager'
       : isReceptionist
         ? 'Add receptionist'
-        : 'Add administrator';
+        : isSalesAgent
+          ? 'Add sales agent'
+          : 'Add administrator';
 
   return (
     <div>
-      <PageHeader title={isReceptionist ? 'Add receptionist' : title} text={intro} actions={<Button onClick={() => setOpen(true)}><UserPlus size={18} /> {addLabel}</Button>} />
+      <PageHeader title={isReceptionist ? 'Add receptionist' : isSalesAgent && role === 'SALES_AGENT' ? 'Add sales agent' : title} text={intro} actions={<Button onClick={() => setOpen(true)}><UserPlus size={18} /> {addLabel}</Button>} />
       <div className="card p-4">
         <DataTable
           rows={data?.items || []}
@@ -117,8 +125,8 @@ export function UserAdmin({ role, title }) {
           columns={[
             { key: 'fullName', header: 'Name' },
             { key: 'email', header: 'Email', render: (row) => row.email || '—' },
-            ...(!isReceptionist ? [{ key: 'role', header: 'Role', render: (row) => roleLabel(row.role) }] : []),
-            ...(role === 'CLINIC_MANAGER' || isReceptionist ? [] : [{ key: 'departments', header: 'Departments', render: (row) => row.departments.map((item) => item.code).join(', ') || '—' }]),
+            ...(!isReceptionist && !(role === 'SALES_AGENT') ? [{ key: 'role', header: 'Role', render: (row) => roleLabel(row.role) }] : []),
+            ...(hideDepartments ? [] : [{ key: 'departments', header: 'Departments', render: (row) => row.departments.map((item) => item.code).join(', ') || '—' }]),
             { key: 'isActive', header: 'Status', render: (row) => <Badge tone={row.isActive ? 'green' : 'rose'}>{row.isActive ? 'Active' : 'Inactive'}</Badge> },
             { key: 'actions', header: '', render: (row) => (
               <div className="flex flex-wrap gap-2">
@@ -160,6 +168,7 @@ export function UserAdmin({ role, title }) {
                 <option value="CLINIC_MANAGER">Clinic manager</option>
                 <option value="DOCTOR">Doctor</option>
                 <option value="RECEPTIONIST">Receptionist</option>
+                <option value="SALES_AGENT">Sales agent</option>
               </select>
             </Field>
           )}
@@ -177,10 +186,10 @@ export function UserAdmin({ role, title }) {
               {fieldErrors.departments && <p className="text-xs text-rose-600">{fieldErrors.departments}</p>}
             </div>
           )}
-          <Button type="submit" className="w-full sm:w-auto">{isReceptionist ? 'Add' : 'Create'}</Button>
+          <Button type="submit" className="w-full sm:w-auto">{isReceptionist || isSalesAgent ? 'Add' : 'Create'}</Button>
         </form>
       </Modal>
-      <Modal open={Boolean(editing)} title={editing?.role === 'RECEPTIONIST' ? 'Edit receptionist' : 'Edit account'} onClose={() => setEditing(null)}>
+      <Modal open={Boolean(editing)} title={editing?.role === 'RECEPTIONIST' ? 'Edit receptionist' : editing?.role === 'SALES_AGENT' ? 'Edit sales agent' : 'Edit account'} onClose={() => setEditing(null)}>
         {editing && (
           <form className="space-y-3" onSubmit={saveEdit}>
             <Field label="Name"><TextInput value={editing.fullName} onChange={(event) => setEditing({ ...editing, fullName: event.target.value })} required /></Field>
@@ -377,7 +386,7 @@ export function PolicyAdmin() {
             onClick={() => { setDepartmentCode(code); setItems(''); }}
             className={`rounded-xl px-4 py-2 text-sm font-bold transition ${departmentCode === code ? 'bg-teal-700 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}
           >
-            {code === 'SKIN' ? 'Skin policy' : 'Surgery policy'}
+            {code === 'SKIN' ? 'Skin policy' : 'Dental policy'}
           </button>
         ))}
       </div>
@@ -476,7 +485,7 @@ export function AuditScreen() {
   const { data } = useLoad(['audit', page, action, dateFrom, dateTo], () => api.get('/audit-logs', params), { paged: true });
   return (
     <div>
-      <PageHeader title="Audit logs" text="Who changed what, and when. Only an administrator can open this record. Entries cannot be edited or deleted." />
+      <PageHeader title="Audit logs" text="Who changed what, and when. Administrators and sales agents can open this record. Entries cannot be edited or deleted." />
       <div className="card mb-4 grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-4">
         <select className="field" value={action} onChange={(event) => { setAction(event.target.value); setPage(1); }}>
           <option value="">All activities</option>
@@ -531,9 +540,20 @@ export function AuditScreen() {
 
 export function SettingsScreen() {
   const { data, toast } = useLoad(['settings'], () => api.get('/settings'));
-  const [form, setForm] = useState(null);
-  useEffect(() => { if (data?.data) setForm(data.data); }, [data]);
-  if (!form) return null;
+  const cachedSettings = readSessionCache('settings');
+  const [form, setForm] = useState(cachedSettings || {
+    clinicName: '',
+    phone: '',
+    address: '',
+    skinFormConfirmed: false,
+    surgeryOptionsConfirmed: false,
+  });
+  useEffect(() => {
+    if (data?.data) {
+      setForm(data.data);
+      writeSessionCache('settings', data.data);
+    }
+  }, [data]);
   return (
     <form className="mx-auto max-w-xl space-y-4" onSubmit={async (event) => {
       event.preventDefault();
