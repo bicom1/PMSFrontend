@@ -6,7 +6,7 @@ import ClinicLogo from '../common/ClinicLogo.jsx';
 import { useDispatch, useSelector } from 'react-redux';
 import { api } from '../../services/api.js';
 import { clearSession } from '../../store/authSlice.js';
-import { prefetchApi, prefetchAppRoutes, prefetchIntake } from '../../services/query.js';
+import { prefetchApi, prefetchAppRoutes, prefetchIntake, useApiQuery } from '../../services/query.js';
 
 function prefetchDestination(to, role) {
   if (!to) return;
@@ -18,7 +18,7 @@ function prefetchDestination(to, role) {
             : '/manager/dashboard';
     prefetchApi(['dashboard', role || 'CLINIC_MANAGER'], path);
   }
-  if (to.includes('/attention')) prefetchApi(['alerts', role, 'attention'], '/inbox');
+  if (to.includes('/attention')) prefetchApi(['alerts', role], '/inbox');
   if (to.includes('/submissions') || to.includes('/consultations')) {
     const endpoint = to.includes('/doctor') ? '/doctor/patients' : '/submissions';
     prefetchApi(['submissions', endpoint, { page: 1, limit: 10 }], endpoint, { page: 1, limit: 10 });
@@ -49,6 +49,13 @@ export default function AppShell({ items, children }) {
   const dispatch = useDispatch();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const isStaff = user?.role === 'ADMIN' || user?.role === 'CLINIC_MANAGER';
+  const attention = useApiQuery(['alerts', user?.role], '/inbox', undefined, {
+    enabled: isStaff,
+    staleTime: 0,
+    placeholderData: undefined,
+  });
+  const attentionCount = isStaff ? (attention.data?.data?.unread || 0) : 0;
   const onDashboard = pathname === '/admin' || pathname === '/manager' || pathname === '/doctor' || pathname === '/reception';
 
   async function logout() {
@@ -73,6 +80,9 @@ export default function AppShell({ items, children }) {
             className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-base font-bold transition duration-200 ${isActive ? 'bg-white/10 text-white' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}
           >
             <item.icon size={20} className="shrink-0" /> <span className="truncate">{item.label}</span>
+            {item.to?.endsWith('/attention') && attentionCount > 0 && (
+              <span className="ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">{attentionCount}</span>
+            )}
           </NavLink>
         ))}
       </div>

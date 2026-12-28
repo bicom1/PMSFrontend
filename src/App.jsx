@@ -4,6 +4,7 @@ import { useDispatch, useSelector } from 'react-redux';
 import { bootstrapAuth } from './store/authSlice.js';
 import { homeFor } from './store/store.js';
 import { prefetchApi, prefetchAppRoutes, prefetchIntake, startLiveKeepAlive } from './services/query.js';
+import { useLiveUpdates } from './services/live.js';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
 import ManagerLayout from './layouts/ManagerLayout.jsx';
@@ -70,6 +71,7 @@ function PublicIntakePage() {
 export default function App() {
   const dispatch = useDispatch();
   const { status, user } = useSelector((state) => state.auth);
+  useLiveUpdates(status === 'authenticated' ? user : null);
   useEffect(() => {
     if (window.location.pathname.startsWith('/q/')) return undefined;
     dispatch(bootstrapAuth());

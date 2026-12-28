@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../services/api.js';
 import { readSessionCache, writeSessionCache } from '../../services/query.js';
+import { announceLiveChange } from '../../services/live.js';
 import { calculateAge, clinicToday, errorMessage, heightOptions } from '../../utils/format.js';
 import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } from '../../utils/identity.js';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
@@ -564,9 +565,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       const body = await api.post(publicMode ? '/public/intake' : '/submissions', payload);
       toast.success(`Form submitted. ${body.data.patient.patientCode}`);
       markQrFilled(body.data.submission?.id);
-      queryClient.invalidateQueries({ queryKey: ['submissions'] });
-      queryClient.invalidateQueries({ queryKey: ['alerts'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      if (!publicMode) announceLiveChange();
       if (publicMode) {
         setSubmittedCode(body.data.patient.patientCode);
         return;
@@ -596,10 +595,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           const body = await api.post(publicMode ? '/public/intake' : '/submissions', retry);
           toast.success(`Form submitted. ${body.data.patient.patientCode}`);
           markQrFilled(body.data.submission?.id);
-          queryClient.invalidateQueries({ queryKey: ['submissions'] });
-          queryClient.invalidateQueries({ queryKey: ['alerts'] });
-          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-          queryClient.invalidateQueries({ queryKey: ['patients'] });
+          if (!publicMode) announceLiveChange();
           if (publicMode) {
             setSubmittedCode(body.data.patient.patientCode);
             return;

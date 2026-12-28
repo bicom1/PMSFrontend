@@ -45,10 +45,11 @@ export default function DashboardScreen({ role }) {
         : '/manager/dashboard';
   const cachedDashboard = readSessionCache(`dashboard:${role}`);
   const dashboard = useApiQuery(['dashboard', role], path, undefined, {
-    staleTime: 60_000,
+    staleTime: 0,
     placeholderData: cachedDashboard ? { data: cachedDashboard } : keepPreviousData,
-    refetchInterval: refetchWhenVisible(role === 'DOCTOR' ? 45_000 : 90_000),
-    refetchOnWindowFocus: false,
+    refetchInterval: refetchWhenVisible(60_000),
+    refetchOnWindowFocus: true,
+    refetchOnMount: 'always',
   });
   useQueryError(dashboard.error);
   const data = dashboard.data?.data || cachedDashboard || EMPTY_DASHBOARD;

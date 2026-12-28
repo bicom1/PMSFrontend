@@ -1,5 +1,5 @@
 import { CalendarCheck, CalendarX, Download, FileText, Printer, Stethoscope, StickyNote, UserRoundPen } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSelector } from 'react-redux';
 import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js';
@@ -63,6 +63,7 @@ export default function SubmissionRecord({ id }) {
   const cachedRecord = queryClient.getQueryData(['submission', id, detailPath])?.data
     || readSessionCache(`submission:${id}:${detailPath}`);
   const [record, setRecord] = useState(cachedRecord || null);
+  const localChangeRef = useRef(0);
   const [tab, setTab] = useState('Overview');
   const [doctors, setDoctors] = useState([]);
   const [procedures, setProcedures] = useState([]);
@@ -142,6 +143,17 @@ export default function SubmissionRecord({ id }) {
     applyRecord(body);
   }
 
+  function updateRecordData(update) {
+    localChangeRef.current += 1;
+    setRecord((current) => {
+      if (!current) return current;
+      const next = update(current);
+      queryClient.setQueryData(['submission', id, detailPath], { success: true, data: next });
+      writeSessionCache(`submission:${id}:${detailPath}`, next);
+      return next;
+    });
+  }
+
   useEffect(() => {
     let active = true;
     // Paint instantly from cache, then refresh in the background.
@@ -150,12 +162,24 @@ export default function SubmissionRecord({ id }) {
     else if (cachedRecord) applyRecord({ data: cachedRecord });
     // Always hit the API so staff review (shared unread) is marked when either admin or manager opens.
     // Doctors load via /doctor/patients so assigned doctors always receive department form details.
+    let initial = true;
     async function refresh(silent = false) {
       try {
         if (silent && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        const localVersion = localChangeRef.current;
         const body = await api.get(detailPath);
         if (!active) return;
+        if (localVersion !== localChangeRef.current) {
+          refresh(true);
+          return;
+        }
         queryClient.setQueryData(['submission', id, detailPath], body);
+        writeSessionCache(`submission:${id}:${detailPath}`, body.data);
+        if (initial) {
+          initial = false;
+          queryClient.invalidateQueries({ queryKey: ['alerts'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        }
         if (silent) {
           // Update displayed details without wiping fields the manager is still editing.
           setRecord((current) => {
@@ -169,6 +193,9 @@ export default function SubmissionRecord({ id }) {
               history: body.data.history,
               departmentFields: body.data.departmentFields,
               capabilities: body.data.capabilities,
+              remarks: body.data.remarks,
+              voiceRecordings: body.data.voiceRecordings,
+              prescriptions: body.data.prescriptions,
             };
           });
           return;
@@ -181,50 +208,56 @@ export default function SubmissionRecord({ id }) {
     refresh(Boolean(cached?.data));
     // Slow silent sync — avoids hammering weak connections.
     const timer = setInterval(() => { refresh(true); }, 60_000);
-    (async () => {
-      try {
-        const all = await queryClient.fetchQuery({
-          queryKey: ['directory-doctors'],
-          queryFn: () => api.get('/directory/doctors', { limit: '100' }),
-          staleTime: 5 * 60_000,
-        });
-        if (!active) return;
-        setDoctors(Array.isArray(all.data) ? all.data : (all.data?.items || []));
-      } catch (error) {
-        if (active) toast.error(errorMessage(error) || 'Could not load doctors');
-      }
-    })();
-    queryClient.fetchQuery({
-      queryKey: ['procedures', 'active'],
-      queryFn: () => api.get('/procedures', { active: 'true' }),
-      staleTime: 5 * 60_000,
-    }).then((body) => {
-      if (!active) return;
-      setProcedures(Array.isArray(body.data) ? body.data : (body.data?.items || []));
-    }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load procedures'); });
-    queryClient.fetchQuery({
-      queryKey: ['master-data', 'REFERRAL_SOURCE'],
-      queryFn: () => api.get('/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
-      staleTime: 5 * 60_000,
-    }).then((body) => {
-      if (!active) return;
-      setReferrals(Array.isArray(body.data) ? body.data : []);
-    }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load referral sources'); });
-    Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => (
+    const onRemarksChanged = () => { refresh(true); };
+    window.addEventListener('cpms:remarks-changed', onRemarksChanged);
+    const canAssignVisit = userRole === 'ADMIN' || userRole === 'CLINIC_MANAGER';
+    if (canAssignVisit) {
+      (async () => {
+        try {
+          const all = await queryClient.fetchQuery({
+            queryKey: ['directory-doctors'],
+            queryFn: () => api.get('/directory/doctors', { limit: '100' }),
+            staleTime: 5 * 60_000,
+          });
+          if (!active) return;
+          setDoctors(Array.isArray(all.data) ? all.data : (all.data?.items || []));
+        } catch (error) {
+          if (active) toast.error(errorMessage(error) || 'Could not load doctors');
+        }
+      })();
       queryClient.fetchQuery({
-        queryKey: ['master-data', type],
-        queryFn: () => api.get('/master-data', { type, active: 'true' }),
+        queryKey: ['procedures', 'active'],
+        queryFn: () => api.get('/procedures', { active: 'true' }),
         staleTime: 5 * 60_000,
-      }).then((body) => [type, Array.isArray(body.data) ? body.data : []])
-    )    )).then((entries) => {
-      if (!active) return;
-      setSurgeryOptions(Object.fromEntries(entries));
-    }).catch(() => {});
+      }).then((body) => {
+        if (!active) return;
+        setProcedures(Array.isArray(body.data) ? body.data : (body.data?.items || []));
+      }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load procedures'); });
+      queryClient.fetchQuery({
+        queryKey: ['master-data', 'REFERRAL_SOURCE'],
+        queryFn: () => api.get('/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
+        staleTime: 5 * 60_000,
+      }).then((body) => {
+        if (!active) return;
+        setReferrals(Array.isArray(body.data) ? body.data : []);
+      }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load referral sources'); });
+      Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => (
+        queryClient.fetchQuery({
+          queryKey: ['master-data', type],
+          queryFn: () => api.get('/master-data', { type, active: 'true' }),
+          staleTime: 5 * 60_000,
+        }).then((body) => [type, Array.isArray(body.data) ? body.data : []])
+      ))).then((entries) => {
+        if (!active) return;
+        setSurgeryOptions(Object.fromEntries(entries));
+      }).catch(() => {});
+    }
     return () => {
       active = false;
       clearInterval(timer);
+      window.removeEventListener('cpms:remarks-changed', onRemarksChanged);
     };
-  }, [id, detailPath, queryClient, toast]);
+  }, [id, detailPath, queryClient, toast, userRole]);
 
   useEffect(() => {
     if (userRole === 'DOCTOR' && tab === 'Medical history') setTab('Overview');
@@ -404,15 +437,19 @@ export default function SubmissionRecord({ id }) {
     } catch (error) { toast.error(errorMessage(error)); }
   }
 
-  async function saveRemark() {
-    const previous = record;
-    setRecord((current) => (current ? { ...current, submission: { ...current.submission, operationalRemark: remark } } : current));
-    toast.success('Clinic manager remark saved');
+  async function saveRemark(nextText = remark) {
+    const text = typeof nextText === 'string' ? nextText : remark;
+    const previousText = submission.operationalRemark || '';
+    updateRecordData((current) => ({ ...current, submission: { ...current.submission, operationalRemark: text.trim() } }));
     try {
-      await api.patch(`/submissions/${id}/operational-remark`, { text: remark });
-      load();
+      const body = await api.patch(`/submissions/${id}/operational-remark`, { text });
+      if (body?.data) {
+        updateRecordData((current) => ({ ...current, submission: { ...current.submission, ...body.data } }));
+      }
+      if (!text.trim()) setRemark('');
+      toast.success(text.trim() ? 'Clinic manager remark saved' : 'Clinic manager remark deleted');
     } catch (error) {
-      setRecord(previous);
+      updateRecordData((current) => ({ ...current, submission: { ...current.submission, operationalRemark: previousText } }));
       toast.error(errorMessage(error));
     }
   }
@@ -684,7 +721,14 @@ export default function SubmissionRecord({ id }) {
                 {canEditClinicalNote ? (
                   <div className="space-y-3">
                     <TextArea value={remark} onChange={(event) => setRemark(event.target.value)} placeholder="Add a clinic manager remark" />
-                    <Button onClick={saveRemark} disabled={!remark.trim() || remark.trim() === (submission.operationalRemark || '')}>Save clinic manager remark</Button>
+                    <div className="flex flex-wrap gap-2">
+                      <Button onClick={() => saveRemark(remark)} disabled={!remark.trim() || remark.trim() === (submission.operationalRemark || '')}>
+                        {submission.operationalRemark ? 'Save changes' : 'Save clinic manager remark'}
+                      </Button>
+                      {submission.operationalRemark && (userRole === 'ADMIN' || userRole === 'CLINIC_MANAGER') && (
+                        <Button variant="danger" onClick={() => saveRemark('')}>Delete</Button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-ink-900">{submission.operationalRemark || 'No clinic manager remark yet.'}</p>
@@ -1076,7 +1120,8 @@ export default function SubmissionRecord({ id }) {
           canDelete={Boolean(capabilities.canDeleteClinicalRemarks)}
           recordings={record.voiceRecordings || []}
           remarks={record.remarks || []}
-          onChanged={load}
+          onChanged={() => {}}
+          onLocalChange={updateRecordData}
         />
       )}
     </div>

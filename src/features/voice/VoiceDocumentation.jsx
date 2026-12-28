@@ -25,6 +25,7 @@ export default function VoiceDocumentation({
   recordings: initialRecordings = [],
   remarks = [],
   onChanged,
+  onLocalChange,
 }) {
   const toast = useToast();
   const [recordings, setRecordings] = useState(initialRecordings);
@@ -52,6 +53,22 @@ export default function VoiceDocumentation({
   const timerRef = useRef(null);
   const autosaveRef = useRef(null);
   const recordingIdRef = useRef('');
+  const changeVersionRef = useRef(0);
+  const [editingRemarkId, setEditingRemarkId] = useState('');
+  const [editingRemarkText, setEditingRemarkText] = useState('');
+
+  function storeRecordings(update) {
+    changeVersionRef.current += 1;
+    setRecordings(update);
+    onLocalChange?.((current) => ({
+      ...current,
+      voiceRecordings: typeof update === 'function' ? update(current.voiceRecordings || []) : update,
+    }));
+  }
+
+  function storeRemarks(update) {
+    onLocalChange?.((current) => ({ ...current, remarks: update(current.remarks || []) }));
+  }
 
   useEffect(() => {
     setRecordings(initialRecordings || []);
@@ -65,13 +82,15 @@ export default function VoiceDocumentation({
     let active = true;
     const timer = setInterval(async () => {
       if (status === 'recording' || status === 'paused') return;
+      if (document.visibilityState === 'hidden') return;
+      const version = changeVersionRef.current;
       try {
         const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
-        if (active) setRecordings(list.data || []);
+        if (active && version === changeVersionRef.current) setRecordings(list.data || []);
       } catch {
         // keep current list during transient network issues
       }
-    }, 5_000);
+    }, 30_000);
     return () => {
       active = false;
       clearInterval(timer);
@@ -317,7 +336,7 @@ export default function VoiceDocumentation({
       toast.success('Clinical remark saved');
       onChanged?.();
       const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
-      setRecordings(list.data || []);
+      storeRecordings(list.data || []);
     } catch (error) {
       setStatus('failed');
       toast.error(errorMessage(error) || 'Could not save clinical remark');
@@ -347,18 +366,23 @@ export default function VoiceDocumentation({
     }
     try {
       setBusy(true);
-      await api.patch(`/voice-recordings/${item.id}`, {
-        transcript: editText.trim(),
-        transcriptDraft: editText.trim(),
+      const text = editText.trim();
+      const body = await api.patch(`/voice-recordings/${item.id}`, {
+        transcript: text,
+        transcriptDraft: text,
         recordedOn: editDate || clinicToday(),
         finalizeTranscript: true,
       });
+      const saved = body.data || { ...item, transcript: text, transcriptDraft: text, recordedOn: editDate || clinicToday() };
+      storeRecordings((current) => (current || []).map((entry) => (String(entry.id) === String(item.id) ? saved : entry)));
+      if (String(recordingIdRef.current) === String(item.id)) {
+        setTranscript(saved.transcript || text);
+        persistLocalDraft({ transcript: saved.transcript || text });
+      }
       setEditingId('');
       setEditText('');
       toast.success('Clinical remark updated');
       onChanged?.();
-      const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
-      setRecordings(list.data || []);
     } catch (error) {
       toast.error(errorMessage(error));
     } finally {
@@ -392,7 +416,7 @@ export default function VoiceDocumentation({
         toast.success('Clinical remark saved');
         onChanged?.();
         const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
-        setRecordings(list.data || []);
+        storeRecordings(list.data || []);
       } catch (error) {
         toast.error(errorMessage(error));
       } finally {
@@ -411,33 +435,76 @@ export default function VoiceDocumentation({
       toast.success('Clinical remark saved');
       onChanged?.();
       const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
-      setRecordings(list.data || []);
+      storeRecordings(list.data || []);
     } catch (error) {
       toast.error(errorMessage(error));
     }
   }
 
+  function clearCurrentRemark(item) {
+    if (String(recordingIdRef.current) !== String(item.id)) return;
+    setRecordingId('');
+    recordingIdRef.current = '';
+    setClientSessionId('');
+    setTranscript('');
+    setLivePartial('');
+    localStorage.removeItem(recoveryKey(submissionId));
+  }
+
   async function deleteRecording(item) {
-    if (!canDelete) return;
+    if (!(item.canDelete ?? canDelete)) return;
+    changeVersionRef.current += 1;
+    setRecordings((current) => (current || []).filter((entry) => String(entry.id) !== String(item.id)));
     try {
       await api.delete(`/voice-recordings/${item.id}`);
+      storeRecordings((current) => (current || []).filter((entry) => String(entry.id) !== String(item.id)));
+      clearCurrentRemark(item);
+      if (String(editingId) === String(item.id)) {
+        setEditingId('');
+        setEditText('');
+      }
       toast.success('Clinical remark deleted');
       onChanged?.();
-      const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
-      setRecordings(list.data || []);
     } catch (error) {
+      changeVersionRef.current += 1;
+      setRecordings((current) => ((current || []).some((entry) => String(entry.id) === String(item.id)) ? current : [item, ...(current || [])]));
       toast.error(errorMessage(error) || 'Could not delete clinical remark');
     }
   }
 
   async function deleteDoctorRemark(item) {
-    if (!canDelete) return;
+    if (!(item.canDelete ?? canDelete)) return;
     try {
       await api.delete(`/remarks/${item.id}`);
+      storeRemarks((current) => current.filter((entry) => String(entry.id) !== String(item.id)));
       toast.success('Clinical remark deleted');
       onChanged?.();
     } catch (error) {
       toast.error(errorMessage(error) || 'Could not delete clinical remark');
+    }
+  }
+
+  async function saveDoctorRemark(item) {
+    if (!item.canEdit) return;
+    if (editingRemarkText.trim().length < 2) {
+      toast.error('Enter at least 2 characters for the clinical remark');
+      return;
+    }
+    try {
+      setBusy(true);
+      const body = await api.post(`/remarks/${item.id}/versions`, {
+        categories: item.categories,
+        notes: editingRemarkText.trim(),
+      });
+      storeRemarks((current) => current.map((entry) => (String(entry.id) === String(item.id) ? body.data : entry)));
+      setEditingRemarkId('');
+      setEditingRemarkText('');
+      toast.success('Clinical remark updated');
+      onChanged?.();
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -554,7 +621,7 @@ export default function VoiceDocumentation({
                         Edit
                       </Button>
                     )}
-                    {canDelete && (
+                    {(item.canDelete ?? canDelete) && (
                       <Button size="sm" variant="danger" onClick={() => deleteRecording(item)}>
                         <Trash2 size={16} /> Delete
                       </Button>
@@ -606,13 +673,37 @@ export default function VoiceDocumentation({
                     <h3 className="font-bold text-ink-900">{item.doctorName || 'Staff'}</h3>
                     <p className="text-sm font-bold text-slate-500">{formatWhen(item.createdAt)}</p>
                   </div>
-                  {canDelete && (
-                    <Button size="sm" variant="danger" onClick={() => deleteDoctorRemark(item)}>
-                      <Trash2 size={16} /> Delete
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {item.canEdit && editingRemarkId !== item.id && (
+                      <Button size="sm" variant="secondary" onClick={() => {
+                        setEditingRemarkId(item.id);
+                        setEditingRemarkText(current?.notes || '');
+                      }}>
+                        Edit
+                      </Button>
+                    )}
+                    {(item.canDelete ?? canDelete) && (
+                      <Button size="sm" variant="danger" onClick={() => deleteDoctorRemark(item)}>
+                        <Trash2 size={16} /> Delete
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-ink-900">{current?.notes || '—'}</p>
+                {editingRemarkId === item.id ? (
+                  <div className="space-y-3">
+                    <Field label="Clinical remark">
+                      <TextArea rows={5} value={editingRemarkText} onChange={(event) => setEditingRemarkText(event.target.value)} />
+                    </Field>
+                    <div className="flex flex-wrap gap-2">
+                      <Button onClick={() => saveDoctorRemark(item)} disabled={busy || editingRemarkText.trim().length < 2}>
+                        <Save size={16} /> Save changes
+                      </Button>
+                      <Button variant="secondary" onClick={() => { setEditingRemarkId(''); setEditingRemarkText(''); }} disabled={busy}>Cancel</Button>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-ink-900">{current?.notes || '—'}</p>
+                )}
               </article>
             );
           })}

@@ -4,19 +4,21 @@ import { formatWhen } from '../../utils/format.js';
 import { Badge, PageHeader, RecordState } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
 import { refetchWhenVisible, useApiQuery, useQueryError } from '../../services/query.js';
+import { uniqueNotifications } from '../../services/live.js';
 
 export default function FormsNeedAttention() {
   const navigate = useNavigate();
   const role = useSelector((state) => state.auth.user?.role);
   const basePath = role === 'ADMIN' ? '/admin/submissions' : '/manager/submissions';
-  const inbox = useApiQuery(['alerts', role, 'attention'], '/inbox', undefined, {
+  const inbox = useApiQuery(['alerts', role], '/inbox', undefined, {
     enabled: Boolean(role),
-    staleTime: 30_000,
+    staleTime: 0,
     refetchInterval: refetchWhenVisible(60_000),
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
+    refetchOnMount: 'always',
   });
   useQueryError(inbox.error);
-  const items = inbox.data?.data?.items || [];
+  const items = uniqueNotifications(inbox.data?.data?.items || []);
   const unread = inbox.data?.data?.unread || 0;
 
   return (

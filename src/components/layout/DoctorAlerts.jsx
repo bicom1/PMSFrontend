@@ -1,28 +1,65 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, X } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { formatWhen } from '../../utils/format.js';
-import { RecordState } from '../common/ui.jsx';
+import { RecordState, useToast } from '../common/ui.jsx';
 import { refetchWhenVisible, useApiQuery } from '../../services/query.js';
+import { uniqueNotifications } from '../../services/live.js';
 
 export default function DoctorAlerts() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const role = useSelector((state) => state.auth.user?.role);
+  const toast = useToast();
+  const user = useSelector((state) => state.auth.user);
+  const role = user?.role;
+  const userId = user?.id || user?._id || '';
   const [open, setOpen] = useState(false);
   const isDoctor = role === 'DOCTOR';
   const alerts = useApiQuery(['alerts', role], isDoctor ? '/doctor/notifications' : '/inbox', undefined, {
     enabled: Boolean(role),
-    staleTime: 30_000,
+    staleTime: 0,
     placeholderData: (previous) => previous,
     refetchInterval: refetchWhenVisible(60_000),
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
   });
-  const items = alerts.data?.data?.items || [];
+  const items = uniqueNotifications(alerts.data?.data?.items || []);
   const unread = alerts.data?.data?.unread || 0;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+
+  useEffect(() => {
+    const incoming = alerts.data?.data?.items;
+    if (!incoming || !userId) return;
+    const storageKey = `cpms.notified:${userId}`;
+    let saved = null;
+    try {
+      saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+    } catch {
+      saved = null;
+    }
+    const known = new Set(Array.isArray(saved) ? saved : []);
+    const fresh = [];
+    for (const item of uniqueNotifications(incoming)) {
+      const key = String(item.submissionId || item.id);
+      if (known.has(key)) continue;
+      known.add(key);
+      if (Array.isArray(saved) && !item.readAt) fresh.push(item);
+    }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify([...known].slice(-1000)));
+    } catch {
+      // The notification list remains available if storage is blocked.
+    }
+    if (fresh.length === 1) {
+      const item = fresh[0];
+      toastRef.current.success(`New patient form: ${item.patientName} (${item.patientCode})`);
+    } else if (fresh.length > 1) {
+      toastRef.current.success(`${fresh.length} new patient forms received`);
+    }
+  }, [alerts.data, userId]);
 
   function refresh() {
     return queryClient.invalidateQueries({ queryKey: ['alerts', role] });
@@ -35,10 +72,12 @@ export default function DoctorAlerts() {
   }
 
   async function openItem(item) {
-    if (isDoctor) await api.post('/doctor/notifications/read', { ids: [item.id] }).catch(() => {});
     setOpen(false);
     navigate(recordPath(item));
-    refresh();
+    if (isDoctor) {
+      await api.post('/doctor/notifications/read', { ids: [item.id] }).catch(() => {});
+      refresh();
+    }
   }
 
   async function markAll() {
@@ -50,7 +89,10 @@ export default function DoctorAlerts() {
 
   return (
     <div className="relative">
-      <button type="button" className="relative inline-flex h-11 w-11 items-center justify-center rounded-xl text-white transition hover:bg-white/10" aria-label="Notifications" onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="relative inline-flex h-11 w-11 items-center justify-center rounded-xl text-white transition hover:bg-white/10" aria-label="Notifications" onClick={() => {
+          if (!open) refresh();
+          setOpen((value) => !value);
+        }}>
         <Bell size={22} />
         {unread > 0 && <span className="absolute right-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-xs font-bold text-white">{unread}</span>}
       </button>
