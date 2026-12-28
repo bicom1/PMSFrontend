@@ -596,10 +596,10 @@ export default function VoiceDocumentation({
       </div>
 
       <div className="space-y-4">
-        <h2 className="text-lg font-bold text-ink-900">Saved clinical remarks</h2>
+        <h2 className="text-lg font-bold text-white">Saved clinical remarks</h2>
         {groupedRecordings.map(([day, items]) => (
           <div key={day} className="space-y-3">
-            <h3 className="text-sm font-bold uppercase tracking-wide text-slate-500">{day}</h3>
+            <h3 className="text-sm font-bold uppercase tracking-wide text-white">{day}</h3>
             {items.map((item) => (
               <article key={item.id} className={`card space-y-3 p-5 ${recordingId === item.id ? 'ring-2 ring-brand-600' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
