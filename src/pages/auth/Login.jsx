@@ -9,15 +9,8 @@ import { Lock, Mail, LogIn } from 'lucide-react';
 import { Button, Field, IconInput } from '../../components/common/ui.jsx';
 import AuthCard from './AuthCard.jsx';
 import PasswordField from './PasswordField.jsx';
-import { prefetchApi, prefetchAppRoutes, prefetchIntake } from '../../services/query.js';
+import { landingQuery, prefetchAppRoutes, queryClient } from '../../services/query.js';
 
-function dashboardPath(role) {
-  if (role === 'ADMIN') return '/admin/dashboard';
-  if (role === 'DOCTOR') return '/doctor/dashboard';
-  if (role === 'RECEPTIONIST') return '/reception/dashboard';
-  if (role === 'SALES_AGENT') return '/sales/reports';
-  return '/manager/dashboard';
-}
 
 export default function Login() {
   const dispatch = useDispatch();
@@ -32,9 +25,20 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    api.get('/health').catch(() => {});
+    const wake = () => {
+      if (document.visibilityState === 'visible') api.get('/health').catch(() => {});
+    };
+    wake();
     api.get('/branding').catch(() => {});
-    prefetchAppRoutes();
+    const timer = window.setInterval(wake, 4 * 60_000);
+    const preload = window.setTimeout(() => {
+      import('../../features/reports/ReportScreen.jsx').catch(() => {});
+      prefetchAppRoutes();
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(preload);
+    };
   }, []);
 
   if (status === 'authenticated') return <Navigate to={homeFor(user.role)} replace />;
@@ -44,16 +48,16 @@ export default function Login() {
     setBusy(true);
     setError('');
     try {
-      const body = await api.post('/auth/login', { email, password });
-      dispatch(setSession(body.data));
+      const body = await api.post('/auth/login', { email, password }, {
+        headers: { 'X-Include-Initial-Data': '1' },
+      });
       const role = body.data.user.role;
-      if (role !== 'SALES_AGENT') prefetchApi(['dashboard', role], dashboardPath(role));
-      if (role === 'SALES_AGENT') prefetchApi(['reports', { page: 1, limit: 10 }], '/reports', { page: 1, limit: 10 });
-      if (role !== 'DOCTOR' && role !== 'SALES_AGENT') {
-        prefetchIntake('SKIN');
-        prefetchIntake('DENTAL');
+      if (body.data.initial?.body) {
+        const landing = landingQuery(role);
+        await queryClient.cancelQueries({ queryKey: landing.key, exact: true });
+        queryClient.setQueryData(landing.key, body.data.initial.body);
       }
-      prefetchAppRoutes();
+      dispatch(setSession(body.data));
       navigate(homeFor(role));
     } catch (err) {
       const offline = !err.response && (err.code === 'ERR_NETWORK' || err.message?.includes('Network'));

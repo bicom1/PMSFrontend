@@ -4,10 +4,10 @@ import { queryClient } from './query.js';
 
 const LIVE_ROLES = ['ADMIN', 'CLINIC_MANAGER', 'DOCTOR', 'RECEPTIONIST'];
 
-export function uniqueNotifications(items) {
+export function uniqueNotifications(items, byPatient = false) {
   const seen = new Set();
   return items.filter((item) => {
-    const key = String(item.submissionId || item.id);
+    const key = String((byPatient && item.patientCode) || item.submissionId || item.id);
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -17,6 +17,21 @@ export function uniqueNotifications(items) {
 export function refreshLiveData() {
   const roots = ['dashboard', 'alerts', 'submissions', 'patients', 'patient', 'reports', 'inbox'];
   return Promise.all(roots.map((root) => queryClient.invalidateQueries({ queryKey: [root] })));
+}
+
+function refreshInitialLiveData() {
+  const roots = ['dashboard', 'alerts', 'submissions', 'patients', 'patient', 'reports', 'inbox'];
+  const now = Date.now();
+  return Promise.all(roots.map((root) => queryClient.invalidateQueries({
+    queryKey: [root],
+    predicate: (query) => {
+      if (query.state.fetchStatus === 'fetching') return false;
+      const fresh = query.state.status === 'success'
+        && !query.state.isInvalidated
+        && now - query.state.dataUpdatedAt < 5000;
+      return !fresh;
+    },
+  }, { cancelRefetch: false })));
 }
 
 export function announceLiveChange() {
@@ -87,15 +102,23 @@ export function useLiveUpdates(user) {
           if (signal.aborted) break;
           const next = body.data;
           failures = 0;
-          if (!previous || next.data !== previous.data) {
-            refreshLiveData();
+          const dataChanged = !previous || next.data !== previous.data;
+          const remarksChanged = Boolean(previous && next.remarks !== previous.remarks);
+          if (dataChanged) {
+            if (previous) {
+              refreshLiveData();
+              queryClient.invalidateQueries({ queryKey: ['submission'], refetchType: 'none' });
+            } else {
+              refreshInitialLiveData();
+            }
+            if (previous) window.dispatchEvent(new CustomEvent('cpms:data-changed'));
           }
-          if (previous && next.remarks !== previous.remarks) {
+          if (remarksChanged && (!dataChanged || !previous)) {
             window.dispatchEvent(new CustomEvent('cpms:remarks-changed'));
           }
           previous = next;
-          // Guard against a proxy returning immediately without changes.
-          if (Date.now() - started < 250 && previous) await wait(250, signal);
+          // Reconnect immediately after a change; slow down a proxy that returns immediately without changes.
+          if (!dataChanged && !remarksChanged && Date.now() - started < 250) await wait(250, signal);
         } catch (error) {
           if (signal.aborted) break;
           failures += 1;

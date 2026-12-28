@@ -4,7 +4,7 @@ import { useSelector } from 'react-redux';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, X } from 'lucide-react';
 import { api } from '../../services/api.js';
-import { formatWhen } from '../../utils/format.js';
+import { errorMessage, formatWhen } from '../../utils/format.js';
 import { RecordState, useToast } from '../common/ui.jsx';
 import { refetchWhenVisible, useApiQuery } from '../../services/query.js';
 import { uniqueNotifications } from '../../services/live.js';
@@ -25,7 +25,7 @@ export default function DoctorAlerts() {
     refetchInterval: refetchWhenVisible(60_000),
     refetchOnWindowFocus: true,
   });
-  const items = uniqueNotifications(alerts.data?.data?.items || []);
+  const items = uniqueNotifications(alerts.data?.data?.items || [], isDoctor);
   const unread = alerts.data?.data?.unread || 0;
   const toastRef = useRef(toast);
   toastRef.current = toast;
@@ -42,10 +42,12 @@ export default function DoctorAlerts() {
     }
     const known = new Set(Array.isArray(saved) ? saved : []);
     const fresh = [];
-    for (const item of uniqueNotifications(incoming)) {
-      const key = String(item.submissionId || item.id);
-      if (known.has(key)) continue;
+    for (const item of uniqueNotifications(incoming, isDoctor)) {
+      const submissionKey = String(item.submissionId || item.id);
+      const key = isDoctor && item.patientCode ? `patient:${item.patientCode}` : submissionKey;
+      const alreadyKnown = known.has(key) || (isDoctor && known.has(submissionKey));
       known.add(key);
+      if (alreadyKnown) continue;
       if (Array.isArray(saved) && !item.readAt) fresh.push(item);
     }
     try {
@@ -59,7 +61,7 @@ export default function DoctorAlerts() {
     } else if (fresh.length > 1) {
       toastRef.current.success(`${fresh.length} new patient forms received`);
     }
-  }, [alerts.data, userId]);
+  }, [alerts.data, userId, isDoctor]);
 
   function refresh() {
     return queryClient.invalidateQueries({ queryKey: ['alerts', role] });
@@ -71,18 +73,47 @@ export default function DoctorAlerts() {
     return `${base}/${item.submissionId}`;
   }
 
+  function markLocallyRead(item = null) {
+    queryClient.cancelQueries({ queryKey: ['alerts', role] });
+    queryClient.setQueryData(['alerts', role], (current) => {
+      if (!current?.data) return current;
+      const now = new Date().toISOString();
+      let changed = 0;
+      const nextItems = (current.data.items || []).map((entry) => {
+        if (entry.readAt || (item && String(entry.id) !== String(item.id))) return entry;
+        changed += 1;
+        return { ...entry, readAt: now };
+      });
+      return {
+        ...current,
+        data: {
+          ...current.data,
+          items: nextItems,
+          unread: item ? Math.max(0, (current.data.unread || 0) - changed) : 0,
+        },
+      };
+    });
+  }
+
   async function openItem(item) {
     setOpen(false);
     navigate(recordPath(item));
     if (isDoctor) {
+      markLocallyRead(item);
       await api.post('/doctor/notifications/read', { ids: [item.id] }).catch(() => {});
       refresh();
     }
   }
 
   async function markAll() {
-    await api.post('/doctor/notifications/read', { all: true });
-    refresh();
+    markLocallyRead();
+    try {
+      await api.post('/doctor/notifications/read', { all: true });
+    } catch (error) {
+      toast.error(errorMessage(error));
+    } finally {
+      refresh();
+    }
   }
 
   const title = isDoctor ? 'Assigned patients' : 'Unread records';

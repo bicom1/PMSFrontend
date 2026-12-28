@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { bootstrapAuth } from './store/authSlice.js';
 import { homeFor } from './store/store.js';
-import { prefetchApi, prefetchAppRoutes, prefetchIntake, startLiveKeepAlive } from './services/query.js';
+import { prefetchAfterLogin, startLiveKeepAlive } from './services/query.js';
 import { useLiveUpdates } from './services/live.js';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
@@ -81,18 +81,8 @@ export default function App() {
 
   useEffect(() => {
     if (status !== 'authenticated' || !user?.role) return;
-    const path = user.role === 'ADMIN' ? '/admin/dashboard'
-      : user.role === 'DOCTOR' ? '/doctor/dashboard'
-        : user.role === 'RECEPTIONIST' ? '/reception/dashboard'
-          : user.role === 'SALES_AGENT' ? ''
-            : '/manager/dashboard';
-    if (path) prefetchApi(['dashboard', user.role], path);
-    if (user.role !== 'DOCTOR' && user.role !== 'SALES_AGENT') {
-      prefetchIntake('SKIN');
-      prefetchIntake('DENTAL');
-    }
-    prefetchAppRoutes();
-  }, [status, user]);
+    prefetchAfterLogin(user.role);
+  }, [status, user?.id, user?.role]);
 
   return (
     <Suspense fallback={null}>

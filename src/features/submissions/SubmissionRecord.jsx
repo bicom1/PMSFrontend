@@ -179,6 +179,7 @@ export default function SubmissionRecord({ id }) {
           initial = false;
           queryClient.invalidateQueries({ queryKey: ['alerts'] });
           queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+          queryClient.invalidateQueries({ queryKey: ['submissions'] });
         }
         if (silent) {
           // Update displayed details without wiping fields the manager is still editing.
@@ -191,6 +192,8 @@ export default function SubmissionRecord({ id }) {
               skinDetails: body.data.skinDetails,
               linkedVisit: body.data.linkedVisit,
               history: body.data.history,
+              patient: body.data.patient,
+              documents: body.data.documents,
               departmentFields: body.data.departmentFields,
               capabilities: body.data.capabilities,
               remarks: body.data.remarks,
@@ -208,8 +211,23 @@ export default function SubmissionRecord({ id }) {
     refresh(Boolean(cached?.data));
     // Slow silent sync — avoids hammering weak connections.
     const timer = setInterval(() => { refresh(true); }, 60_000);
-    const onRemarksChanged = () => { refresh(true); };
+    let missedRefresh = false;
+    const onRemarksChanged = () => {
+      if (document.visibilityState === 'hidden') {
+        missedRefresh = true;
+        return;
+      }
+      refresh(true);
+    };
+    const onRecordVisible = () => {
+      if (document.visibilityState === 'visible' && missedRefresh) {
+        missedRefresh = false;
+        refresh(true);
+      }
+    };
     window.addEventListener('cpms:remarks-changed', onRemarksChanged);
+    window.addEventListener('cpms:data-changed', onRemarksChanged);
+    document.addEventListener('visibilitychange', onRecordVisible);
     const canAssignVisit = userRole === 'ADMIN' || userRole === 'CLINIC_MANAGER';
     if (canAssignVisit) {
       (async () => {
@@ -256,6 +274,8 @@ export default function SubmissionRecord({ id }) {
       active = false;
       clearInterval(timer);
       window.removeEventListener('cpms:remarks-changed', onRemarksChanged);
+      window.removeEventListener('cpms:data-changed', onRemarksChanged);
+      document.removeEventListener('visibilitychange', onRecordVisible);
     };
   }, [id, detailPath, queryClient, toast, userRole]);
 
@@ -744,17 +764,25 @@ export default function SubmissionRecord({ id }) {
                     </p>
                     <Button onClick={async () => {
                       const next = submission.consultationStatus === 'COMPLETED' ? 'PENDING' : 'COMPLETED';
-                      const previous = record;
-                      setRecord((current) => (current ? { ...current, submission: { ...current.submission, consultationStatus: next } } : current));
-                      toast.success(next === 'COMPLETED' ? 'Consultation marked complete' : 'Consultation reopened as pending');
+                      const previousStatus = submission.consultationStatus;
+                      const previousCompletedAt = submission.consultationCompletedAt;
+                      updateRecordData((current) => ({ ...current, submission: { ...current.submission, consultationStatus: next } }));
                       try {
                         const path = capabilities.canEditClinical
                           ? `/doctor/patients/${id}/consultation`
                           : `/submissions/${id}/consultation`;
-                        await api.patch(path, { status: next });
-                        load();
+                        const body = await api.patch(path, { status: next });
+                        if (body?.data) {
+                          updateRecordData((current) => ({ ...current, submission: { ...current.submission, ...body.data } }));
+                        }
+                        toast.success(next === 'COMPLETED' ? 'Consultation marked complete' : 'Consultation reopened as pending');
+                        queryClient.invalidateQueries({ queryKey: ['submissions'] });
+                        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
                       } catch (error) {
-                        setRecord(previous);
+                        updateRecordData((current) => ({
+                          ...current,
+                          submission: { ...current.submission, consultationStatus: previousStatus, consultationCompletedAt: previousCompletedAt },
+                        }));
                         toast.error(errorMessage(error));
                       }
                     }}>

@@ -18,9 +18,10 @@ export default function SubmissionBrowser({ title, endpoint, basePath, doctorMod
   const search = useDebouncedValue(query.search);
   const params = useMemo(() => Object.fromEntries(Object.entries({ ...query, search }).filter(([, value]) => value)), [query, search]);
   const list = usePagedQuery(['submissions', endpoint, params], endpoint, params, {
-    staleTime: 30_000,
-    refetchInterval: refetchWhenVisible(doctorMode ? 45_000 : 60_000),
-    refetchOnWindowFocus: false,
+    staleTime: 0,
+    refetchInterval: refetchWhenVisible(60_000),
+    refetchOnWindowFocus: true,
+    refetchOnMount: 'always',
   });
   const doctorList = useApiQuery(['directory-doctors'], '/directory/doctors', { limit: '100' }, { enabled: !doctorMode, staleTime: 10 * 60_000 });
   const procedureList = useApiQuery(['procedures', 'active'], '/procedures', { active: 'true' }, { enabled: !doctorMode, staleTime: 10 * 60_000 });

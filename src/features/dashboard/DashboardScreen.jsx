@@ -4,7 +4,7 @@ import { CalendarCheck, CalendarX, ClipboardList, Clock, Stethoscope, UserCheck,
 import { Link, useNavigate } from 'react-router-dom';
 import { Badge, RecordState, StatCard, statusTone } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
-import { readSessionCache, refetchWhenVisible, useApiQuery, useQueryError, writeSessionCache } from '../../services/query.js';
+import { readSessionCache, refetchUnlessFresh, refetchWhenVisible, useApiQuery, useQueryError, writeSessionCache } from '../../services/query.js';
 import { useEffect } from 'react';
 import { departmentLabel } from '../../utils/departments.js';
 
@@ -49,7 +49,7 @@ export default function DashboardScreen({ role }) {
     placeholderData: cachedDashboard ? { data: cachedDashboard } : keepPreviousData,
     refetchInterval: refetchWhenVisible(60_000),
     refetchOnWindowFocus: true,
-    refetchOnMount: 'always',
+    refetchOnMount: refetchUnlessFresh,
   });
   useQueryError(dashboard.error);
   const data = dashboard.data?.data || cachedDashboard || EMPTY_DASHBOARD;

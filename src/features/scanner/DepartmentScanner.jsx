@@ -1,4 +1,5 @@
 import { Download } from 'lucide-react';
+import { announceLiveChange } from '../../services/live.js';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -115,6 +116,7 @@ export default function DepartmentScanner({ departmentCode, homePath }) {
       const saved = await savePages();
       const current = saved?.id ? saved : (await api.get(`/registration-forms/${form.id}`)).data;
       const payload = await api.post(`/registration-forms/${current.id}/submit`);
+      announceLiveChange();
       setForm(payload.data);
       await refreshList();
       toast.success('Form submitted');

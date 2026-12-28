@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
 import { api } from './api.js';
+import { getAccessToken } from './token.js';
 import { errorMessage } from '../utils/format.js';
 import { useToast } from '../components/common/ui.jsx';
 
@@ -30,6 +31,13 @@ export function refetchWhenVisible(intervalMs) {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return false;
     return intervalMs;
   };
+}
+
+export function refetchUnlessFresh(query) {
+  const fresh = query.state.status === 'success'
+    && !query.state.isInvalidated
+    && Date.now() - query.state.dataUpdatedAt < 5000;
+  return fresh ? false : 'always';
 }
 
 export function useDebouncedValue(value, delay = 350) {
@@ -67,6 +75,45 @@ export function prefetchApi(queryKey, url, params) {
     queryFn: ({ signal }) => api.get(url, params, { signal }),
     staleTime: 10 * 60_000,
   });
+}
+
+let deferredPrefetchTimer = null;
+
+export function landingQuery(role) {
+  if (role === 'SALES_AGENT') {
+    return { key: ['reports', { limit: 10, page: 1 }], path: '/reports', params: { limit: 10, page: 1 } };
+  }
+  const path = role === 'ADMIN' ? '/admin/dashboard'
+    : role === 'DOCTOR' ? '/doctor/dashboard'
+      : role === 'RECEPTIONIST' ? '/reception/dashboard'
+        : '/manager/dashboard';
+  return { key: ['dashboard', role], path };
+}
+
+/** Load the first page before starting background requests for other screens. */
+export function prefetchAfterLogin(role) {
+  const landing = landingQuery(role);
+  const ready = queryClient.prefetchQuery({
+    queryKey: landing.key,
+    queryFn: ({ signal }) => api.get(landing.path, landing.params, { signal }),
+    staleTime: 5000,
+  });
+  window.clearTimeout(deferredPrefetchTimer);
+  ready.catch(() => {}).finally(() => {
+    window.clearTimeout(deferredPrefetchTimer);
+    deferredPrefetchTimer = window.setTimeout(() => {
+      if (!getAccessToken()) return;
+      if (role === 'DOCTOR') {
+        prefetchApi(['submissions', '/doctor/patients', { page: 1, limit: 10 }], '/doctor/patients', { page: 1, limit: 10 });
+      }
+      if (role !== 'DOCTOR' && role !== 'SALES_AGENT') {
+        prefetchIntake('SKIN');
+        prefetchIntake('DENTAL');
+      }
+      prefetchAppRoutes();
+    }, 1500);
+  });
+  return ready;
 }
 
 /** Warm intake catalogs so Skin/Dental forms open fully populated. */

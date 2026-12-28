@@ -50,12 +50,13 @@ export default function AppShell({ items, children }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const isStaff = user?.role === 'ADMIN' || user?.role === 'CLINIC_MANAGER';
-  const attention = useApiQuery(['alerts', user?.role], '/inbox', undefined, {
-    enabled: isStaff,
+  const isDoctor = user?.role === 'DOCTOR';
+  const attention = useApiQuery(['alerts', user?.role], isDoctor ? '/doctor/notifications' : '/inbox', undefined, {
+    enabled: isStaff || isDoctor,
     staleTime: 0,
     placeholderData: undefined,
   });
-  const attentionCount = isStaff ? (attention.data?.data?.unread || 0) : 0;
+  const attentionCount = isStaff || isDoctor ? (attention.data?.data?.unread || 0) : 0;
   const onDashboard = pathname === '/admin' || pathname === '/manager' || pathname === '/doctor' || pathname === '/reception';
 
   async function logout() {
@@ -80,7 +81,7 @@ export default function AppShell({ items, children }) {
             className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-base font-bold transition duration-200 ${isActive ? 'bg-white/10 text-white' : 'text-slate-200 hover:bg-white/10 hover:text-white'}`}
           >
             <item.icon size={20} className="shrink-0" /> <span className="truncate">{item.label}</span>
-            {item.to?.endsWith('/attention') && attentionCount > 0 && (
+            {(item.to?.endsWith('/attention') || (isDoctor && item.to === '/doctor/consultations')) && attentionCount > 0 && (
               <span className="ml-auto rounded-full bg-rose-600 px-2 py-0.5 text-xs font-bold text-white">{attentionCount}</span>
             )}
           </NavLink>
