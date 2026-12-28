@@ -100,12 +100,13 @@ export default function VoiceDocumentation({
   const groupedRecordings = useMemo(() => {
     const groups = new Map();
     for (const item of recordings || []) {
+      if ((status === 'recording' || status === 'paused') && String(item.id) === String(recordingId)) continue;
       const day = item.recordedOn || (item.createdAt ? String(item.createdAt).slice(0, 10) : 'Undated');
       if (!groups.has(day)) groups.set(day, []);
       groups.get(day).push(item);
     }
     return [...groups.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
-  }, [recordings]);
+  }, [recordings, recordingId, status]);
 
   useEffect(() => {
     const raw = localStorage.getItem(recoveryKey(submissionId));
@@ -143,6 +144,17 @@ export default function VoiceDocumentation({
   function stopMediaTracks() {
     mediaStreamRef.current?.getTracks?.().forEach((track) => track.stop());
     mediaStreamRef.current = null;
+  }
+
+  function resetComposer() {
+    setRecordingId('');
+    recordingIdRef.current = '';
+    setClientSessionId('');
+    setTranscript('');
+    setLivePartial('');
+    setDurationMs(0);
+    setStatus('idle');
+    localStorage.removeItem(recoveryKey(submissionId));
   }
 
   function startTimers() {
@@ -291,6 +303,46 @@ export default function VoiceDocumentation({
     startTimers();
   }
 
+  async function discardRecording() {
+    if (!canEdit || busy) return;
+    setBusy(true);
+    clearInterval(timerRef.current);
+    clearInterval(autosaveRef.current);
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      await new Promise((resolve) => {
+        recorder.onstop = resolve;
+        try { recorder.stop(); } catch { resolve(); }
+      });
+    }
+    stopMediaTracks();
+    try {
+      await providerRef.current?.stop?.();
+      await providerRef.current?.disconnect?.();
+    } catch {
+      // The local draft is still cleared if transcription cannot stop cleanly.
+    }
+    providerRef.current = null;
+
+    const id = recordingIdRef.current;
+    try {
+      if (id) {
+        await api.delete(`/voice-recordings/${id}`);
+        storeRecordings((current) => (current || []).filter((entry) => String(entry.id) !== String(id)));
+      }
+      resetComposer();
+      toast.success('Remark discarded');
+    } catch (error) {
+      toast.error(errorMessage(error) || 'Could not discard this remark');
+    } finally {
+      mediaRecorderRef.current = null;
+      chunksRef.current = [];
+      accumulatedRef.current = 0;
+      startedAtRef.current = 0;
+      setBusy(false);
+    }
+  }
+
   async function stopRecording() {
     const recorder = mediaRecorderRef.current;
     if (!recorder || status === 'idle') return;
@@ -331,8 +383,7 @@ export default function VoiceDocumentation({
           transcriptionProvider: providerName || undefined,
         });
       }
-      localStorage.removeItem(recoveryKey(submissionId));
-      setStatus('idle');
+      resetComposer();
       toast.success('Clinical remark saved');
       onChanged?.();
       const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
@@ -412,7 +463,7 @@ export default function VoiceDocumentation({
           status: 'ready',
           finalizeTranscript: true,
         });
-        localStorage.removeItem(recoveryKey(submissionId));
+        resetComposer();
         toast.success('Clinical remark saved');
         onChanged?.();
         const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
@@ -431,7 +482,7 @@ export default function VoiceDocumentation({
         recordedOn: recordedOn || clinicToday(),
         finalizeTranscript: true,
       });
-      persistLocalDraft({ transcript });
+      resetComposer();
       toast.success('Clinical remark saved');
       onChanged?.();
       const list = await api.get(`/submissions/${submissionId}/voice-recordings`);
@@ -564,6 +615,9 @@ export default function VoiceDocumentation({
               ) : null}
               {status === 'recording' || status === 'paused' ? (
                 <Button variant="danger" onClick={stopRecording} disabled={busy}><Square size={18} /> Stop & save</Button>
+              ) : null}
+              {(status === 'recording' || status === 'paused' || recordingId || transcript.trim()) ? (
+                <Button variant="secondary" onClick={discardRecording} disabled={busy}><Trash2 size={18} /> Discard</Button>
               ) : null}
             </div>
           </>
