@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { bootstrapAuth } from './store/authSlice.js';
 import { homeFor } from './store/store.js';
-import { prefetchAfterLogin, startLiveKeepAlive } from './services/query.js';
+import { prefetchAfterLogin, prefetchPublicIntake, startLiveKeepAlive } from './services/query.js';
 import { useLiveUpdates } from './services/live.js';
 import ProtectedRoute from './routes/ProtectedRoute.jsx';
 import AdminLayout from './layouts/AdminLayout.jsx';
@@ -44,6 +44,10 @@ function RecordPage() {
 function PublicIntakePage() {
   const { department } = useParams();
   const raw = String(department || '').toLowerCase();
+  useEffect(() => {
+    if (raw === 'skin') prefetchPublicIntake('SKIN');
+    if (raw === 'dental' || raw === 'surgery') prefetchPublicIntake('DENTAL');
+  }, [raw]);
   if (raw === 'skin') {
     return (
       <PublicIntakeLayout>

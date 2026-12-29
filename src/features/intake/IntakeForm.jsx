@@ -12,6 +12,7 @@ import { calculateAge, clinicToday, errorMessage, heightOptions } from '../../ut
 import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } from '../../utils/identity.js';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
 import { departmentLabel, isDentalDepartment, normalizeDepartmentCode } from '../../utils/departments.js';
+import { defaultFormFields } from './defaultFormFields.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import ProcedureMultiSelect from '../../components/common/ProcedureMultiSelect.jsx';
 
@@ -106,7 +107,7 @@ function buildSchema(fields) {
 const SECTION_TITLE = {
   identification: 'Identification',
   personal: 'Personal details',
-  visit: 'Visit (clinic staff)',
+  visit: 'Visit',
   details: 'Department details',
 };
 
@@ -134,7 +135,7 @@ function catalogFromLists({ occupations, nationalities, cities, referrals, surge
 }
 
 function intakeCacheKey(departmentCode, publicMode) {
-  return publicMode ? `public-intake:v2:${departmentCode}` : `staff-intake:v2:${departmentCode}`;
+  return publicMode ? `public-intake:v3:${departmentCode}` : `staff-intake:v3:${departmentCode}`;
 }
 
 function readIntakeSnapshot(departmentCode, publicMode) {
@@ -179,7 +180,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const queryClient = useQueryClient();
   const cachedSnapshot = readIntakeSnapshot(departmentCode, publicMode);
   const [loading, setLoading] = useState(!cachedSnapshot);
-  const [formFields, setFormFields] = useState(cachedSnapshot?.formFields || []);
+  const [formFields, setFormFields] = useState(cachedSnapshot?.formFields?.length ? cachedSnapshot.formFields : defaultFormFields(departmentCode));
   const [catalog, setCatalog] = useState(cachedSnapshot?.catalog || {});
   const [doctors, setDoctors] = useState(cachedSnapshot?.doctors || []);
   const [procedures, setProcedures] = useState(cachedSnapshot?.procedures || []);
@@ -231,10 +232,9 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
 
   const activeFields = useMemo(() => (formFields || []).filter((field) => {
     if (field.isActive === false) return false;
-    if (publicMode && field.key === 'doctorId') return false;
     if (field.key === 'xyz' || String(field.label || '').trim().toLowerCase() === 'xyz') return false;
     return true;
-  }), [formFields, publicMode]);
+  }), [formFields]);
   const schema = useMemo(() => buildSchema(activeFields), [activeFields]);
 
   const form = useForm({
@@ -808,7 +808,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     );
   }
 
-  if (!activeFields.length || !policy) {
+  if (!activeFields.length) {
     if (loading) {
       return (
         <div className={`space-y-5 ${publicMode ? 'mx-auto max-w-4xl' : ''}`}>
@@ -848,7 +848,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
 
       {sections.map((section) => (
         <section key={section} className={`card min-w-0 gap-4 p-4 sm:p-5 ${section === 'identification' || section === 'details' ? 'space-y-4' : 'grid grid-cols-1 sm:grid-cols-2'}`}>
-          <h2 className={`text-xl font-bold text-ink-900 ${section === 'identification' || section === 'details' ? '' : 'sm:col-span-2'}`}>{section === 'visit' && publicMode ? 'Visit' : SECTION_TITLE[section]}</h2>
+          <h2 className={`text-xl font-bold text-ink-900 ${section === 'identification' || section === 'details' ? '' : 'sm:col-span-2'}`}>{SECTION_TITLE[section]}</h2>
           <div className={section === 'identification' ? 'grid gap-4 sm:grid-cols-2 lg:grid-cols-3' : section === 'details' ? 'grid gap-4 md:grid-cols-2' : 'contents'}>
             {activeFields.filter((field) => field.section === section).map((field) => renderField(field))}
           </div>

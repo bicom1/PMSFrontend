@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../services/api.js';
-import { readSessionCache, writeSessionCache } from '../../services/query.js';
+import { clearIntakeCaches, readSessionCache, writeSessionCache } from '../../services/query.js';
+import { defaultFormFields } from '../intake/defaultFormFields.js';
 import { errorMessage } from '../../utils/format.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
@@ -11,7 +12,7 @@ import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from 
 const SECTION_META = {
   identification: { title: 'Identification', text: 'Patient identity fields used when registering a visit.' },
   personal: { title: 'Personal details', text: 'Personal and measurement fields on this form.' },
-  visit: { title: 'Visit', text: 'Doctor, procedure, and visit details.' },
+  visit: { title: 'Visit', text: 'Procedure and visit details.' },
   details: { title: 'Department details', text: 'Department-specific fields for this form.' },
 };
 
@@ -46,8 +47,9 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
   const toast = useToast();
   const queryClient = useQueryClient();
   const cachedForm = readSessionCache(`form-management:${departmentCode}`);
-  const [loading, setLoading] = useState(!cachedForm);
-  const [fields, setFields] = useState(cachedForm?.fields || []);
+  const seededFields = cachedForm?.fields?.length ? cachedForm.fields : defaultFormFields(departmentCode);
+  const [loading, setLoading] = useState(false);
+  const [fields, setFields] = useState(seededFields);
   const [catalog, setCatalog] = useState(cachedForm?.catalog || {});
   const [preview, setPreview] = useState({});
   const [editor, setEditor] = useState(null);
@@ -58,7 +60,6 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
   const inactiveFields = useMemo(() => fields.filter((item) => item.isActive === false), [fields]);
 
   async function load() {
-    if (!fields.length) setLoading(true);
     try {
       const cachedGet = (queryKey, url, params) => queryClient.fetchQuery({
         queryKey,
@@ -134,6 +135,7 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
     queryClient.invalidateQueries({ queryKey: ['form-fields'] });
     queryClient.invalidateQueries({ queryKey: ['master-data'] });
     queryClient.invalidateQueries({ queryKey: ['procedures'] });
+    clearIntakeCaches();
   }
 
   function optionsFor(field) {
@@ -292,7 +294,7 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
 
       {sections.map((section) => {
         const sectionFields = activeFields.filter((item) => item.section === section);
-        if (!sectionFields.length && section !== 'details') return null;
+        if (!sectionFields.length && (section !== 'details' || loading)) return null;
         const meta = SECTION_META[section];
         return (
           <section key={section} className="card space-y-4 p-5">

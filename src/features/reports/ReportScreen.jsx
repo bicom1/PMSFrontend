@@ -5,6 +5,7 @@ import DataTable from '../../components/tables/DataTable.jsx';
 import { Pagination } from '../../components/common/ui.jsx';
 import { http } from '../../services/api.js';
 import { useApiQuery, usePagedQuery, useQueryError } from '../../services/query.js';
+import { departmentLabel, normalizeDepartmentCode } from '../../utils/departments.js';
 
 const PAGE_SIZES = ['5', '10', '25', '50', '100'];
 
@@ -43,7 +44,7 @@ export default function ReportScreen({ allowClinical = false }) {
   const categories = categoryQuery.data?.data || [];
   const doctors = doctorQuery.data?.data || [];
   const doctorOptions = draft.departmentCode
-    ? doctors.filter((doctor) => (doctor.departments || []).some((item) => item.code === draft.departmentCode))
+    ? doctors.filter((doctor) => (doctor.departments || []).some((item) => normalizeDepartmentCode(item.code) === normalizeDepartmentCode(draft.departmentCode)))
     : doctors;
 
   function updateDraft(partial) {
@@ -97,7 +98,7 @@ export default function ReportScreen({ allowClinical = false }) {
           <select className="field" value={draft.departmentCode} onChange={(event) => updateDraft({ departmentCode: event.target.value, doctorId: '' })}>
             <option value="">All departments</option>
             <option value="SKIN">Skin</option>
-            <option value="SURGERY">Surgery</option>
+            <option value="DENTAL">Dental</option>
           </select>
         </label>
         <label className="space-y-1">
@@ -173,7 +174,7 @@ export default function ReportScreen({ allowClinical = false }) {
             { key: 'patientCode', header: 'Patient ID' },
             { key: 'patientName', header: 'Patient name' },
             { key: 'phoneNumber', header: 'Contact number' },
-            { key: 'department', header: 'Department' },
+            { key: 'department', header: 'Department', render: (row) => departmentLabel(row.department) },
             { key: 'procedure', header: 'Procedure' },
             { key: 'doctorName', header: 'Attending doctor' },
             { key: 'formDate', header: 'Visit date' },

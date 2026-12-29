@@ -181,6 +181,32 @@ export function writeSessionCache(key, data) {
   }
 }
 
+export function clearSessionCache(key) {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // ignore
+  }
+}
+
+export function clearIntakeCaches() {
+  ['SKIN', 'DENTAL'].forEach((code) => {
+    clearSessionCache(`public-intake:v3:${code}`);
+    clearSessionCache(`staff-intake:v3:${code}`);
+    clearSessionCache(`public-intake:v2:${code}`);
+    clearSessionCache(`staff-intake:v2:${code}`);
+    clearSessionCache(`form-management:${code}`);
+  });
+}
+
+export function prefetchPublicIntake(departmentCode) {
+  const code = String(departmentCode || '').toUpperCase() === 'SKIN' ? 'SKIN' : 'DENTAL';
+  return api.get(`/public/intake/${code}`).then((body) => {
+    writeSessionCache(`public-intake:v3:${code}`, body.data);
+    return body.data;
+  }).catch(() => null);
+}
+
 function persistableQuery(query) {
   const root = query.queryKey?.[0];
   return query.state.status === 'success' && PERSIST_ROOTS.has(root);
