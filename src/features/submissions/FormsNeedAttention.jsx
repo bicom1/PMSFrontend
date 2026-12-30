@@ -3,7 +3,7 @@ import { useSelector } from 'react-redux';
 import { formatWhen } from '../../utils/format.js';
 import { Badge, PageHeader, RecordState } from '../../components/common/ui.jsx';
 import DataTable from '../../components/tables/DataTable.jsx';
-import { refetchWhenVisible, useApiQuery, useQueryError } from '../../services/query.js';
+import { prefetchSubmission, refetchWhenVisible, useApiQuery, useQueryError } from '../../services/query.js';
 import { uniqueNotifications } from '../../services/live.js';
 
 export default function FormsNeedAttention() {
@@ -37,6 +37,7 @@ export default function FormsNeedAttention() {
           rows={items}
           rowKey={(row) => row.submissionId || row.id}
           onRow={(row) => navigate(`${basePath}/${row.submissionId || row.id}`)}
+          onRowHover={(row) => prefetchSubmission(row.submissionId || row.id, role)}
           emptyTitle="Nothing needs attention"
           emptyText="When a new patient form is submitted, it appears here until an admin or clinic manager opens it."
           columns={[

@@ -73,7 +73,14 @@ export default function PatientBrowser({ basePath }) {
 
   async function openPatient(row) {
     setSelected(row);
-    setDetail(null);
+    setDetail({
+      patient: row,
+      linked: null,
+      appointments: [
+        { id: row.id, patientCode: row.patientCode, departmentCode: row.departmentCode, fullName: row.fullName },
+        ...(row.otherAppointments || []),
+      ],
+    });
     setVisits([]);
     setLoadingDetail(true);
     try {

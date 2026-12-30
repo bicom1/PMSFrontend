@@ -18,6 +18,43 @@ function prettyStatus(status) {
   return String(status || '—').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function seedFromRow(row) {
+  if (!row) return null;
+  return {
+    submission: row,
+    patient: {
+      id: row.patientId,
+      patientCode: row.patientCode,
+      fullName: row.patientName,
+      contactNumber: row.phoneNumber || '',
+    },
+    skinDetails: null,
+    surgeryDetails: null,
+    departmentFields: [],
+    linkedVisit: null,
+    documents: [],
+    prescriptions: [],
+    remarks: [],
+    voiceRecordings: [],
+    history: [],
+    capabilities: {},
+  };
+}
+
+function seedRecordFromLists(queryClient, id) {
+  const lists = queryClient.getQueriesData({ queryKey: ['submissions'] });
+  for (const [, data] of lists) {
+    const row = (data?.items || []).find((item) => String(item.id) === String(id));
+    if (row) return seedFromRow(row);
+  }
+  const dashboards = queryClient.getQueriesData({ queryKey: ['dashboard'] });
+  for (const [, data] of dashboards) {
+    const row = (data?.data?.recent || data?.recent || []).find((item) => String(item.id) === String(id));
+    if (row) return seedFromRow(row);
+  }
+  return null;
+}
+
 function assignedDoctorIds(visit) {
   if (visit?.doctorIds?.length) return visit.doctorIds.map((item) => String(item));
   if (visit?.doctorId) return [String(visit.doctorId)];
@@ -61,7 +98,8 @@ export default function SubmissionRecord({ id }) {
   const userRole = useSelector((state) => state.auth.user?.role);
   const detailPath = userRole === 'DOCTOR' ? `/doctor/patients/${id}` : `/submissions/${id}`;
   const cachedRecord = queryClient.getQueryData(['submission', id, detailPath])?.data
-    || readSessionCache(`submission:${id}:${detailPath}`);
+    || readSessionCache(`submission:${id}:${detailPath}`)
+    || seedRecordFromLists(queryClient, id);
   const [record, setRecord] = useState(cachedRecord || null);
   const localChangeRef = useRef(0);
   const [tab, setTab] = useState('Overview');
@@ -285,7 +323,7 @@ export default function SubmissionRecord({ id }) {
 
   const submission = record?.submission;
   const patient = record?.patient;
-  const capabilities = record?.capabilities;
+  const capabilities = record?.capabilities || {};
   const departmentDoctors = useMemo(() => {
     if (!submission) return doctors || [];
     const dept = String(submission.department || '').toUpperCase();
@@ -580,7 +618,7 @@ export default function SubmissionRecord({ id }) {
         title={`${submission.patientCode} · ${patient.fullName}`}
         text={`${submission.department} · ${submission.procedure} · ${submission.doctorName}`}
         actions={<>
-          <Badge tone={statusTone(submission.bookingStatus)}>{submission.bookingStatus.replaceAll('_', ' ')}</Badge>
+          <Badge tone={statusTone(submission.bookingStatus)}>{String(submission.bookingStatus || '').replaceAll('_', ' ')}</Badge>
           <Badge tone={statusTone(submission.consultationStatus)}>{prettyStatus(submission.consultationStatus)}</Badge>
         </>}
       />

@@ -1,5 +1,5 @@
-import { ScanLine, Send } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ChevronRight, FolderPlus, ScanLine, Send, UserPlus, UserRound } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -54,18 +54,14 @@ function buildSchema(fields) {
       if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
     })
     : optionalString;
-  shape.contactNumber = required('contactNumber')
-    ? z.string().trim().superRefine((value, ctx) => {
-      const message = phoneError(value);
-      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-    })
-    : optionalString;
-  shape.cnic = required('cnic')
-    ? z.string().trim().superRefine((value, ctx) => {
-      const message = cnicError(value);
-      if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
-    })
-    : optionalString;
+  shape.contactNumber = z.string().trim().superRefine((value, ctx) => {
+    const message = phoneError(value);
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  });
+  shape.cnic = z.string().trim().optional().or(z.literal('')).superRefine((value, ctx) => {
+    const message = cnicError(value);
+    if (message) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+  });
 
   shape.dateOfBirth = required('dateOfBirth')
     ? z.string().min(10, 'Date of birth is required').refine((value) => value <= clinicToday(), 'Date of birth cannot be in the future')
@@ -135,7 +131,7 @@ function catalogFromLists({ occupations, nationalities, cities, referrals, surge
 }
 
 function intakeCacheKey(departmentCode, publicMode) {
-  return publicMode ? `public-intake:v3:${departmentCode}` : `staff-intake:v3:${departmentCode}`;
+  return publicMode ? `public-intake:v4:${departmentCode}` : `staff-intake:v4:${departmentCode}`;
 }
 
 function readIntakeSnapshot(departmentCode, publicMode) {
@@ -172,6 +168,61 @@ function readIntakeSnapshot(departmentCode, publicMode) {
   };
 }
 
+function initialsOf(name) {
+  return String(name || '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'P';
+}
+
+function IdentityChoice({ icon: Icon, title, text, onClick, tone = 'brand' }) {
+  const tones = {
+    brand: 'border-brand-100 bg-brand-50 hover:border-brand-600 hover:bg-brand-50',
+    slate: 'border-slate-200 bg-white hover:border-slate-400 hover:bg-slate-50',
+    amber: 'border-amber-200 bg-amber-50/80 hover:border-amber-400 hover:bg-amber-50',
+  };
+  const icons = {
+    brand: 'bg-brand-600 text-white',
+    slate: 'bg-slate-800 text-white',
+    amber: 'bg-amber-500 text-white',
+  };
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`flex w-full items-start gap-3 rounded-2xl border px-4 py-3.5 text-left transition ${tones[tone]}`}
+    >
+      <span className={`mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${icons[tone]}`}>
+        <Icon size={18} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-base font-bold text-ink-900">{title}</span>
+        <span className="mt-0.5 block text-sm font-semibold text-slate-600">{text}</span>
+      </span>
+      <ChevronRight size={18} className="mt-2 shrink-0 text-slate-400" />
+    </button>
+  );
+}
+
+function ExistingPatientCard({ patient, departmentCode }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">
+      <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-brand-600 text-sm font-bold text-white">
+        {initialsOf(patient?.fullName)}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-base font-bold text-ink-900">{patient?.fullName}</span>
+        <span className="mt-0.5 block text-sm font-semibold text-slate-600">
+          {patient?.patientCode}
+          {departmentCode ? ` · ${departmentLabel(departmentCode)}` : ''}
+        </span>
+      </span>
+    </div>
+  );
+}
+
 export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMode = false }) {
   const departmentCode = normalizeDepartmentCode(rawDepartmentCode);
   const toast = useToast();
@@ -189,6 +240,9 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const [mode, setMode] = useState('new');
   const [existingId, setExistingId] = useState('');
   const [ackConflict, setAckConflict] = useState(false);
+  const [householdPatientId, setHouseholdPatientId] = useState('');
+  const [existingChoice, setExistingChoice] = useState('');
+  const applyingMatch = useRef(false);
   const [linkIdentity, setLinkIdentity] = useState(false);
   const [acceptPhone, setAcceptPhone] = useState(false);
   const [customValues, setCustomValues] = useState({});
@@ -443,10 +497,19 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       });
       setIdentity(body.data);
       if (body.data.exactMatch) {
-        applyMatch(body.data.exactMatch);
-        setMode('attach');
-        setExistingId(body.data.exactMatch.id);
         setAcceptPhone(body.data.status !== 'EXACT_PHONE_CHANGE');
+        if (existingChoice === 'attach') {
+          applyMatch(body.data.exactMatch);
+          setMode('attach');
+          setExistingId(body.data.exactMatch.id);
+        } else if (existingChoice === 'new') {
+          setMode('new');
+          setExistingId('');
+        } else {
+          setMode('new');
+          setExistingId('');
+          setConflictOpen(true);
+        }
       } else if (body.data.status === 'CNIC_NAME_CONFLICT' && body.data.cnicConflict?.id) {
         // Same CNIC = same patient even if the name differs — attach without blocking submit.
         setMode('attach');
@@ -455,7 +518,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       } else if (body.data.status === 'PHONE_CONFLICT') {
         setMode('new');
         setExistingId('');
-        if (!ackConflict) setConflictOpen(true);
+        if (!ackConflict && !householdPatientId) setConflictOpen(true);
       } else {
         setMode('new');
         setExistingId('');
@@ -471,16 +534,30 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   }
 
   useEffect(() => {
+    if (applyingMatch.current) {
+      applyingMatch.current = false;
+      return;
+    }
+    setAckConflict(false);
+    setHouseholdPatientId('');
+    setExistingChoice('');
+    setMode('new');
+    setExistingId('');
+  }, [watchedName, watchedPhone, watchedCnic]);
+
+  useEffect(() => {
     if (loading) return;
-    if (nameError(watchedName) || phoneError(watchedPhone) || cnicError(watchedCnic)) return undefined;
-    const timer = setTimeout(() => { checkIdentity(); }, 900);
+    if (nameError(watchedName) || phoneError(watchedPhone) || (watchedCnic && cnicError(watchedCnic))) return undefined;
+    const timer = setTimeout(() => { checkIdentity(); }, 350);
     return () => clearTimeout(timer);
   }, [watchedName, watchedPhone, watchedCnic, loading, departmentCode]);
 
   function applyMatch(match) {
+    applyingMatch.current = true;
     ['fullName', 'contactNumber', 'cnic', 'dateOfBirth', 'gender', 'nationality', 'occupation', 'occupationOther', 'city', 'address'].forEach((key) => {
       if (match[key]) setValue(key, match[key]);
     });
+    setTimeout(() => { applyingMatch.current = false; }, 0);
   }
 
   function fieldOptions(field) {
@@ -492,7 +569,11 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   }
 
   async function onSubmit(values) {
-    if (identity?.status === 'PHONE_CONFLICT' && !ackConflict) {
+    if (identity?.exactMatch && !existingChoice) {
+      setConflictOpen(true);
+      return;
+    }
+    if (identity?.status === 'PHONE_CONFLICT' && !ackConflict && !householdPatientId) {
       setConflictOpen(true);
       return;
     }
@@ -507,15 +588,21 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       return;
     }
     const customFields = activeFields.filter((field) => !field.isSystem);
-    const matchedId = existingId || identity?.exactMatch?.id || identity?.cnicConflict?.id || '';
-    const submitMode = matchedId && (mode === 'attach' || identity?.exactMatch || identity?.status === 'EXACT' || identity?.status === 'EXACT_PHONE_CHANGE' || identity?.status === 'CNIC_NAME_CONFLICT')
-      ? 'attach'
-      : mode;
+    const attachExisting = existingChoice !== 'new' && (
+      mode === 'attach'
+      || existingChoice === 'attach'
+      || identity?.status === 'CNIC_NAME_CONFLICT'
+    );
+    const matchedId = attachExisting
+      ? (existingId || identity?.exactMatch?.id || identity?.cnicConflict?.id || '')
+      : '';
     const payload = {
       departmentCode,
-      mode: submitMode === 'attach' && matchedId ? 'attach' : 'new',
-      existingPatientId: submitMode === 'attach' && matchedId ? matchedId : undefined,
-      acknowledgePhoneConflict: ackConflict,
+      mode: matchedId ? 'attach' : 'new',
+      existingPatientId: matchedId || undefined,
+      acknowledgePhoneConflict: ackConflict || Boolean(householdPatientId),
+      acknowledgeExistingMatch: existingChoice === 'new',
+      householdPatientId: householdPatientId || undefined,
       confirmIdentityLink: linkIdentity || Boolean(identity?.crossDepartmentCandidate),
       acceptPhoneUpdate: acceptPhone || identity?.status === 'EXACT_PHONE_CHANGE' || Boolean(identity?.exactMatch) || Boolean(identity?.cnicConflict),
       policyVersionId: policy.versionId,
@@ -579,37 +666,13 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
       return;
     } catch (error) {
       const details = error.response?.data?.errors;
-      if (details?.code === 'EXACT_MATCH' && details.exactMatch?.id) {
-        applyMatch(details.exactMatch);
-        setMode('attach');
-        setExistingId(details.exactMatch.id);
+      if ((details?.code === 'EXACT_MATCH' || details?.code === 'EXISTING_PATIENT') && details.exactMatch?.id) {
         setIdentity(details);
-        try {
-          const retry = {
-            ...payload,
-            mode: 'attach',
-            existingPatientId: details.exactMatch.id,
-            acceptPhoneUpdate: true,
-            confirmIdentityLink: true,
-          };
-          const body = await api.post(publicMode ? '/public/intake' : '/submissions', retry);
-          toast.success(`Form submitted. ${body.data.patient.patientCode}`);
-          markQrFilled(body.data.submission?.id);
-          if (!publicMode) announceLiveChange();
-          if (publicMode) {
-            setSubmittedCode(body.data.patient.patientCode);
-            return;
-          }
-          const chooser = location.pathname.startsWith('/admin/')
-            ? '/admin/patients/new'
-            : location.pathname.startsWith('/reception/')
-              ? '/reception/patients/new'
-              : '/manager/patients/new';
-          navigate(chooser, { replace: true });
-          return;
-        } catch (retryError) {
-          toast.error(errorMessage(retryError));
-        }
+        setMode('new');
+        setExistingId('');
+        setExistingChoice('');
+        setConflictOpen(true);
+        toast.error(errorMessage(error));
       } else if (details?.code === 'CNIC_NAME_CONFLICT') {
         setIdentity(details);
         if (details.cnicConflict?.id) {
@@ -655,8 +718,8 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     }
     if (field.key === 'cnic') {
       return (
-        <Field key={field.key} label={field.label} error={errors.cnic?.message}>
-          <TextInput autoComplete="off" placeholder={field.placeholder || '12345-1234567-1'} value={watchedCnic || ''} onChange={(event) => setValue('cnic', formatCnicInput(event.target.value), { shouldValidate: true })} />
+        <Field key={field.key} label="CNIC / Passport (optional)" error={errors.cnic?.message}>
+          <TextInput autoComplete="off" placeholder={field.placeholder || 'Optional'} value={watchedCnic || ''} onChange={(event) => setValue('cnic', formatCnicInput(event.target.value), { shouldValidate: true })} />
         </Field>
       );
     }
@@ -802,7 +865,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           <p className="text-base font-bold text-slate-600">Patient ID</p>
           <p className="text-3xl font-bold text-ink-900">{submittedCode}</p>
           <p className="text-sm font-bold text-slate-600">Please keep this ID for the clinic desk.</p>
-          <Button className="w-full" onClick={() => { setSubmittedCode(''); form.reset(); setIdentity(null); setMode('new'); setExistingId(''); setCustomValues({}); }}>Register another patient</Button>
+          <Button className="w-full" onClick={() => { setSubmittedCode(''); form.reset(); setIdentity(null); setMode('new'); setExistingId(''); setAckConflict(false); setHouseholdPatientId(''); setExistingChoice(''); setCustomValues({}); }}>Register another patient</Button>
         </div>
       </div>
     );
@@ -859,9 +922,19 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
                 <div className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700">No existing record in this department. Submitting will create a new patient ID.</div>
               )}
               {identity?.exactMatch && (
-                <div className="rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-                  Patient already exists: {identity.exactMatch.patientCode}. This new procedure will be attached to the existing patient record.
-                  {identity.status === 'EXACT_PHONE_CHANGE' && (
+                <div className="rounded-2xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-950">
+                  <p className="font-bold">Patient already exists: {identity.exactMatch.patientCode}</p>
+                  {existingChoice === 'attach' ? (
+                    <p className="mt-1">This form will be added to the existing patient record.</p>
+                  ) : existingChoice === 'new' ? (
+                    <p className="mt-1">This person will be registered as a new patient.</p>
+                  ) : (
+                    <p className="mt-1">Choose whether to add this form to the existing patient or register as a new patient.</p>
+                  )}
+                  <button type="button" className="mt-2 font-bold text-brand-700" onClick={() => setConflictOpen(true)}>
+                    {existingChoice ? 'Change choice' : 'Choose how to register'}
+                  </button>
+                  {existingChoice === 'attach' && identity.status === 'EXACT_PHONE_CHANGE' && (
                     <label className="mt-2 flex items-center gap-2">
                       <input type="checkbox" checked={acceptPhone} onChange={(event) => setAcceptPhone(event.target.checked)} />
                       Update the saved contact number
@@ -869,13 +942,35 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
                   )}
                 </div>
               )}
+              {identity?.status === 'PHONE_CONFLICT' && (
+                <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+                  {(identity.phoneConflicts || []).map((item) => (
+                    <p key={item.id} className="font-bold">{item.fullName} is registered on this number ({item.patientCode}).</p>
+                  ))}
+                  {householdPatientId ? (
+                    <p className="mt-1">
+                      This person will be added to that record
+                      {(identity.phoneConflicts || []).find((item) => item.id === householdPatientId)?.nextFamilyCode
+                        ? ` as ${(identity.phoneConflicts || []).find((item) => item.id === householdPatientId).nextFamilyCode}.`
+                        : '.'}
+                    </p>
+                  ) : ackConflict ? (
+                    <p className="mt-1">This person will be registered separately with a new patient ID.</p>
+                  ) : (
+                    <p className="mt-1">Add this person to that record, or register them separately.</p>
+                  )}
+                  <button type="button" className="mt-2 font-bold text-brand-700" onClick={() => setConflictOpen(true)}>
+                    {householdPatientId || ackConflict ? 'Change choice' : 'Choose how to register'}
+                  </button>
+                </div>
+              )}
               {identity?.crossDepartmentCandidate && (
                 <label className="flex items-start gap-2 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-950">
                   <input type="checkbox" className="mt-1" checked={linkIdentity} onChange={(event) => setLinkIdentity(event.target.checked)} />
                   <span>
-                    Same CNIC as {identity.crossDepartmentCandidate.departmentCode} patient {identity.crossDepartmentCandidate.patientCode}
+                    Same person as {identity.crossDepartmentCandidate.departmentCode} patient {identity.crossDepartmentCandidate.patientCode}
                     {identity.crossDepartmentCandidate.fullName ? ` (${identity.crossDepartmentCandidate.fullName})` : ''}.
-                    Treated as the same person even if the name differs. Both department IDs stay linked in medical history.
+                    Both department IDs stay linked in medical history.
                   </span>
                 </label>
               )}
@@ -902,19 +997,93 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
         </Button>
       </div>
 
-      <Modal open={conflictOpen} title="Verify this identity" onClose={() => setConflictOpen(false)}>
-        {identity?.status === 'PHONE_CONFLICT' && (
-          <div className="space-y-3 text-sm">
-            <p>The phone number matches existing patients. A shared phone does not prove this is the same person.</p>
-            <ul className="space-y-2">
-              {identity.phoneConflicts?.map((item) => (
-                <li key={item.id} className="rounded-lg bg-slate-50 px-3 py-2">{item.patientCode} · {item.fullName} · {item.cnicMasked}</li>
-              ))}
-            </ul>
-            <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setConflictOpen(false)}>Cancel</Button>
-              <Button onClick={() => { setAckConflict(true); setConflictOpen(false); }}>Continue as a new patient</Button>
+      <Modal
+        open={conflictOpen}
+        wide
+        title={identity?.exactMatch ? 'Patient already registered' : identity?.status === 'PHONE_CONFLICT' ? 'This number is already registered' : 'Verify this identity'}
+        onClose={() => setConflictOpen(false)}
+      >
+        {identity?.exactMatch && (
+          <div className="space-y-4">
+            <ExistingPatientCard patient={identity.exactMatch} departmentCode={departmentCode} />
+            <p className="text-sm font-semibold text-slate-600">This name and phone already belong to a patient in this department. Choose how to continue.</p>
+            <div className="space-y-3">
+              <IdentityChoice
+                icon={FolderPlus}
+                title="Add to existing patient"
+                text={`Keep ${identity.exactMatch.patientCode} and attach this form to that record.`}
+                onClick={() => {
+                  applyMatch(identity.exactMatch);
+                  setMode('attach');
+                  setExistingId(identity.exactMatch.id);
+                  setExistingChoice('attach');
+                  setConflictOpen(false);
+                }}
+              />
+              <IdentityChoice
+                icon={UserPlus}
+                tone="slate"
+                title="Register as new patient"
+                text="Create a new patient ID for this form."
+                onClick={() => {
+                  setMode('new');
+                  setExistingId('');
+                  setExistingChoice('new');
+                  setConflictOpen(false);
+                }}
+              />
             </div>
+            <Button variant="secondary" className="w-full" onClick={() => setConflictOpen(false)}>Cancel</Button>
+          </div>
+        )}
+        {identity?.status === 'PHONE_CONFLICT' && (
+          <div className="space-y-4">
+            <p className="text-sm font-semibold text-slate-600">A different patient is already registered on this phone number. Choose how to continue.</p>
+            {(identity.phoneConflicts || []).map((item) => (
+              <div key={item.id} className="space-y-3">
+                <ExistingPatientCard patient={item} departmentCode={departmentCode} />
+                <IdentityChoice
+                  icon={UserRound}
+                  title={`This is ${item.fullName}`}
+                  text={`Attach this form to ${item.patientCode}.`}
+                  onClick={() => {
+                    applyMatch(item);
+                    setMode('attach');
+                    setExistingId(item.id);
+                    setHouseholdPatientId('');
+                    setAckConflict(false);
+                    setConflictOpen(false);
+                  }}
+                />
+                <IdentityChoice
+                  icon={FolderPlus}
+                  tone="amber"
+                  title="Add to this record"
+                  text={item.nextFamilyCode ? `Create a related patient ID ${item.nextFamilyCode}.` : 'Create a related patient ID on this record.'}
+                  onClick={() => {
+                    setMode('new');
+                    setExistingId('');
+                    setHouseholdPatientId(item.id);
+                    setAckConflict(true);
+                    setConflictOpen(false);
+                  }}
+                />
+              </div>
+            ))}
+            <IdentityChoice
+              icon={UserPlus}
+              tone="slate"
+              title="Register separately"
+              text="Create a new independent patient ID."
+              onClick={() => {
+                setMode('new');
+                setExistingId('');
+                setHouseholdPatientId('');
+                setAckConflict(true);
+                setConflictOpen(false);
+              }}
+            />
+            <Button variant="secondary" className="w-full" onClick={() => setConflictOpen(false)}>Cancel</Button>
           </div>
         )}
         {identity?.status === 'CNIC_NAME_CONFLICT' && (

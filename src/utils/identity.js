@@ -36,7 +36,7 @@ export function phoneError(value) {
 
 export function cnicError(value) {
   const compact = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (!compact) return 'CNIC or passport is required';
+  if (!compact) return '';
   if (/^\d+$/.test(compact)) {
     if (compact.length !== 13) return 'Enter the full 13-digit CNIC';
     if (/^(\d)\1{12}$/.test(compact)) return 'Enter the CNIC printed on the document';

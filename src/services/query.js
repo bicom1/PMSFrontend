@@ -191,6 +191,8 @@ export function clearSessionCache(key) {
 
 export function clearIntakeCaches() {
   ['SKIN', 'DENTAL'].forEach((code) => {
+    clearSessionCache(`public-intake:v4:${code}`);
+    clearSessionCache(`staff-intake:v4:${code}`);
     clearSessionCache(`public-intake:v3:${code}`);
     clearSessionCache(`staff-intake:v3:${code}`);
     clearSessionCache(`public-intake:v2:${code}`);
@@ -202,7 +204,7 @@ export function clearIntakeCaches() {
 export function prefetchPublicIntake(departmentCode) {
   const code = String(departmentCode || '').toUpperCase() === 'SKIN' ? 'SKIN' : 'DENTAL';
   return api.get(`/public/intake/${code}`).then((body) => {
-    writeSessionCache(`public-intake:v3:${code}`, body.data);
+    writeSessionCache(`public-intake:v4:${code}`, body.data);
     return body.data;
   }).catch(() => null);
 }

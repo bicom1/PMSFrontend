@@ -45,8 +45,8 @@ function PublicIntakePage() {
   const { department } = useParams();
   const raw = String(department || '').toLowerCase();
   useEffect(() => {
-    if (raw === 'skin') prefetchPublicIntake('SKIN');
-    if (raw === 'dental' || raw === 'surgery') prefetchPublicIntake('DENTAL');
+    prefetchPublicIntake('SKIN');
+    prefetchPublicIntake('DENTAL');
   }, [raw]);
   if (raw === 'skin') {
     return (
