@@ -11,8 +11,8 @@ import { announceLiveChange } from '../../services/live.js';
 import { calculateAge, clinicToday, errorMessage, heightOptions } from '../../utils/format.js';
 import { cnicError, formatCnicInput, formatPhoneInput, nameError, phoneError } from '../../utils/identity.js';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
-import { departmentLabel, isDentalDepartment, normalizeDepartmentCode } from '../../utils/departments.js';
-import { defaultFormFields } from './defaultFormFields.js';
+import { departmentLabel, normalizeDepartmentCode } from '../../utils/departments.js';
+import { defaultFormFields, isRetiredDentalDetailField } from './defaultFormFields.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import ProcedureMultiSelect from '../../components/common/ProcedureMultiSelect.jsx';
 
@@ -131,7 +131,7 @@ function catalogFromLists({ occupations, nationalities, cities, referrals, surge
 }
 
 function intakeCacheKey(departmentCode, publicMode) {
-  return publicMode ? `public-intake:v4:${departmentCode}` : `staff-intake:v4:${departmentCode}`;
+  return publicMode ? `public-intake:v5:${departmentCode}` : `staff-intake:v5:${departmentCode}`;
 }
 
 function readIntakeSnapshot(departmentCode, publicMode) {
@@ -287,8 +287,9 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
   const activeFields = useMemo(() => (formFields || []).filter((field) => {
     if (field.isActive === false) return false;
     if (field.key === 'xyz' || String(field.label || '').trim().toLowerCase() === 'xyz') return false;
+    if (departmentCode === 'DENTAL' && isRetiredDentalDetailField(field)) return false;
     return true;
-  }), [formFields]);
+  }), [formFields, departmentCode]);
   const schema = useMemo(() => buildSchema(activeFields), [activeFields]);
 
   const form = useForm({
@@ -419,10 +420,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           queryFn: () => api.get(url, params),
           staleTime: 10 * 60_000,
         });
-        const dentalTypes = isDentalDepartment(departmentCode)
-          ? ['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS']
-          : [];
-        const [departments, policyBody, fieldBody, occupationBody, nationalityBody, cityBody, referralBody, doctorBody, procedureBody, ...surgeryLists] = await Promise.all([
+        const [departments, policyBody, fieldBody, occupationBody, nationalityBody, cityBody, referralBody, doctorBody, procedureBody] = await Promise.all([
           cached(['departments', 'active'], '/departments', { active: 'true' }),
           cached(['policy', 'current', departmentCode], '/policy/current', { departmentCode }),
           cached(['form-fields', departmentCode, 'active'], '/form-fields', { departmentCode, active: 'true' }),
@@ -432,7 +430,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           cached(['master-data', 'REFERRAL_SOURCE'], '/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
           cached(['directory-doctors', departmentCode], '/directory/doctors', { departmentCode, limit: '100' }),
           cached(['procedures', departmentCode], '/procedures', { departmentCode, active: 'true' }),
-          ...dentalTypes.map((type) => cached(['master-data', type], '/master-data', { type, active: 'true' })),
         ]);
         const department = departments.data.find((item) => item.code === departmentCode);
         if (!department) throw new Error('Department was not found');
@@ -448,9 +445,6 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
           doctorList = (allDoctors.data || []).filter(belongsToDepartment);
         }
         const surgery = {};
-        if (isDentalDepartment(departmentCode)) {
-          ['anesthesia', 'diet', 'blood', 'location', 'mri'].forEach((key, index) => { surgery[key] = surgeryLists[index]?.data || []; });
-        }
         const staffBundle = {
           formFields: fieldBody.data || [],
           policyBody,
@@ -635,17 +629,7 @@ export default function IntakeForm({ departmentCode: rawDepartmentCode, publicMo
     if (departmentCode === 'SKIN') {
       payload.skinDetails = { fields: customPayload };
     } else {
-      payload.surgeryDetails = {
-        anesthesiaType: values.anesthesiaType || '',
-        diet: values.diet || '',
-        bloodTestStatus: values.bloodTestStatus || '',
-        locationOfSurgery: values.locationOfSurgery || '',
-        mri: values.mri || '',
-        anyOther: values.anyOther || '',
-        surgeryCost: values.surgeryCost === '' || values.surgeryCost == null ? null : Number(values.surgeryCost),
-        followUpSessions: values.followUpSessions === '' || values.followUpSessions == null ? null : Number(values.followUpSessions),
-        fields: customPayload,
-      };
+      payload.surgeryDetails = { fields: customPayload };
     }
     setSubmitting(true);
     try {

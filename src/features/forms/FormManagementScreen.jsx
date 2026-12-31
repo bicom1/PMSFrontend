@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../services/api.js';
 import { clearIntakeCaches, readSessionCache, writeSessionCache } from '../../services/query.js';
-import { defaultFormFields } from '../intake/defaultFormFields.js';
+import { defaultFormFields, isRetiredDentalDetailField } from '../intake/defaultFormFields.js';
 import { errorMessage } from '../../utils/format.js';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import { Button, Field, Modal, PageHeader, TextArea, TextInput, useToast } from '../../components/common/ui.jsx';
@@ -56,8 +56,8 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
   const [optionManager, setOptionManager] = useState(null);
 
   const title = departmentCode === 'SKIN' ? 'Skin department form' : 'Dental department form';
-  const activeFields = useMemo(() => fields.filter((item) => item.isActive !== false), [fields]);
-  const inactiveFields = useMemo(() => fields.filter((item) => item.isActive === false), [fields]);
+  const activeFields = useMemo(() => fields.filter((item) => item.isActive !== false && !(departmentCode === 'DENTAL' && isRetiredDentalDetailField(item))), [fields, departmentCode]);
+  const inactiveFields = useMemo(() => fields.filter((item) => item.isActive === false && !(departmentCode === 'DENTAL' && isRetiredDentalDetailField(item))), [fields, departmentCode]);
 
   async function load() {
     try {
@@ -66,7 +66,7 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
         queryFn: () => api.get(url, params),
         staleTime: 10 * 60_000,
       });
-      const [fieldBody, nationalityBody, occupationBody, cityBody, referralBody, procedureBody, doctorBody, surgeryLists] = await Promise.all([
+      const [fieldBody, nationalityBody, occupationBody, cityBody, referralBody, procedureBody, doctorBody] = await Promise.all([
         cachedGet(['form-fields', departmentCode], '/form-fields', { departmentCode }),
         cachedGet(['master-data', 'NATIONALITY'], '/master-data', { type: 'NATIONALITY', active: 'true' }),
         cachedGet(['master-data', 'OCCUPATION'], '/master-data', { type: 'OCCUPATION', active: 'true' }),
@@ -74,14 +74,8 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
         cachedGet(['master-data', 'REFERRAL_SOURCE'], '/master-data', { type: 'REFERRAL_SOURCE', active: 'true' }),
         cachedGet(['procedures', departmentCode], '/procedures', { departmentCode, active: 'true' }),
         cachedGet(['directory-doctors', departmentCode], '/directory/doctors', { departmentCode, limit: '100' }),
-        departmentCode === 'DENTAL'
-          ? Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => cachedGet(['master-data', type], '/master-data', { type, active: 'true' })))
-          : Promise.resolve([]),
       ]);
       const surgery = {};
-      if (departmentCode === 'DENTAL') {
-        ['anesthesia', 'diet', 'blood', 'location', 'mri'].forEach((key, index) => { surgery[key] = surgeryLists[index].data || []; });
-      }
       setFields(fieldBody.data || []);
       setCatalog({
         NATIONALITY: nationalityBody.data || [],
@@ -275,7 +269,7 @@ export default function FormManagementScreen({ departmentCode, base = '/manager/
     );
   }
 
-  const sections = ['identification', 'personal', 'visit', ...(departmentCode === 'DENTAL' || activeFields.some((item) => item.section === 'details') ? ['details'] : [])];
+  const sections = ['identification', 'personal', 'visit', ...(activeFields.some((item) => item.section === 'details') ? ['details'] : [])];
 
   return (
     <div className="space-y-5">

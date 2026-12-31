@@ -6,6 +6,7 @@ import { api, openProtectedFile, openProtectedPdf } from '../../services/api.js'
 import { readSessionCache, writeSessionCache } from '../../services/query.js';
 import { clinicToday, errorMessage, formatHeight, formatWhen } from '../../utils/format.js';
 import { normalizeDepartmentCode } from '../../utils/departments.js';
+import { isRetiredDentalDetailField } from '../intake/defaultFormFields.js';
 import { Badge, Button, Field, PageHeader, TextArea, TextInput, statusTone, useToast } from '../../components/common/ui.jsx';
 import SearchableSelect from '../../components/common/SearchableSelect.jsx';
 import ProcedureMultiSelect from '../../components/common/ProcedureMultiSelect.jsx';
@@ -67,31 +68,6 @@ function sameDoctorIds(left = [], right = []) {
   return left.every((id) => other.has(String(id)));
 }
 
-function surgeryDetailRows(details) {
-  if (!details) {
-    return [
-      ['Anesthesia type', ''],
-      ['Diet', ''],
-      ['Blood test status', ''],
-      ['Location of procedure', ''],
-      ['MRI', ''],
-      ['Dental cost', ''],
-      ['Follow-up sessions', ''],
-      ['Any other', ''],
-    ];
-  }
-  return [
-    ['Anesthesia type', details.anesthesiaTypeLabel || details.anesthesiaType],
-    ['Diet', details.dietLabel || details.diet],
-    ['Blood test status', details.bloodTestStatusLabel || details.bloodTestStatus],
-    ['Location of procedure', details.locationOfSurgeryLabel || details.locationOfSurgery],
-    ['MRI', details.mriLabel || details.mri],
-    ['Dental cost', details.surgeryCost],
-    ['Follow-up sessions', details.followUpSessions],
-    ['Any other', details.anyOther],
-  ];
-}
-
 export default function SubmissionRecord({ id }) {
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -118,24 +94,8 @@ export default function SubmissionRecord({ id }) {
   const [editingRx, setEditingRx] = useState(null);
   const [historyId, setHistoryId] = useState(null);
   const [linkedDoctorIds, setLinkedDoctorIds] = useState([]);
-  const [surgeryForm, setSurgeryForm] = useState({
-    anesthesiaType: '',
-    diet: '',
-    bloodTestStatus: '',
-    locationOfSurgery: '',
-    mri: '',
-    surgeryCost: '',
-    followUpSessions: '',
-    anyOther: '',
-  });
-  const [surgeryOptions, setSurgeryOptions] = useState({
-    ANESTHESIA_TYPE: [],
-    DIET: [],
-    BLOOD_TEST_STATUS: [],
-    SURGERY_LOCATION: [],
-    MRI_STATUS: [],
-  });
   const [skinForm, setSkinForm] = useState([]);
+  const [dentalForm, setDentalForm] = useState([]);
 
   function applyRecord(body) {
     setRecord(body.data);
@@ -149,30 +109,24 @@ export default function SubmissionRecord({ id }) {
     setReferredBy(body.data.submission.referredBy || '');
     setReferredByOther(body.data.submission.referredByOther || '');
     setFormDate(body.data.submission.formDate || '');
-    const surgery = body.data.surgeryDetails || {};
-    setSurgeryForm({
-      anesthesiaType: surgery.anesthesiaType || '',
-      diet: surgery.diet || '',
-      bloodTestStatus: surgery.bloodTestStatus || '',
-      locationOfSurgery: surgery.locationOfSurgery || '',
-      mri: surgery.mri || '',
-      surgeryCost: surgery.surgeryCost == null ? '' : String(surgery.surgeryCost),
-      followUpSessions: surgery.followUpSessions == null ? '' : String(surgery.followUpSessions),
-      anyOther: surgery.anyOther || '',
-    });
     setLinkedDoctorIds(assignedDoctorIds(body.data.linkedVisit));
+    const customDefinitions = (body.data.departmentFields || [])
+      .filter((field) => field.key !== 'xyz' && String(field.label || '').trim().toLowerCase() !== 'xyz' && !isRetiredDentalDetailField(field));
     const savedSkin = new Map((body.data.skinDetails?.fields || []).map((field) => [field.key, field.value || '']));
-    const definitions = body.data.departmentFields?.length
-      ? body.data.departmentFields
-      : (body.data.skinDetails?.fields || []).map((field) => ({ key: field.key, label: field.label }));
-    setSkinForm(definitions
-      .filter((field) => field.key !== 'xyz' && String(field.label || '').trim().toLowerCase() !== 'xyz')
-      .map((field) => ({
+    const savedDental = new Map((body.data.surgeryDetails?.fields || []).map((field) => [field.key, field.value || '']));
+    const isDentalRecord = body.data.submission?.department === 'DENTAL' || body.data.submission?.department === 'SURGERY';
+    setSkinForm(isDentalRecord ? [] : customDefinitions.map((field) => ({
       key: field.key,
       label: field.label,
       value: savedSkin.has(field.key) ? savedSkin.get(field.key) : '',
       placeholder: field.placeholder || '',
     })));
+    setDentalForm(isDentalRecord ? customDefinitions.map((field) => ({
+      key: field.key,
+      label: field.label,
+      value: savedDental.has(field.key) ? savedDental.get(field.key) : '',
+      placeholder: field.placeholder || '',
+    })) : []);
   }
 
   async function load() {
@@ -297,16 +251,6 @@ export default function SubmissionRecord({ id }) {
         if (!active) return;
         setReferrals(Array.isArray(body.data) ? body.data : []);
       }).catch((error) => { if (active) toast.error(errorMessage(error) || 'Could not load referral sources'); });
-      Promise.all(['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].map((type) => (
-        queryClient.fetchQuery({
-          queryKey: ['master-data', type],
-          queryFn: () => api.get('/master-data', { type, active: 'true' }),
-          staleTime: 5 * 60_000,
-        }).then((body) => [type, Array.isArray(body.data) ? body.data : []])
-      ))).then((entries) => {
-        if (!active) return;
-        setSurgeryOptions(Object.fromEntries(entries));
-      }).catch(() => {});
     }
     return () => {
       active = false;
@@ -353,26 +297,6 @@ export default function SubmissionRecord({ id }) {
     () => (referrals || []).map((item) => ({ value: String(item.value), label: item.label })),
     [referrals],
   );
-  const anesthesiaOptions = useMemo(
-    () => (surgeryOptions.ANESTHESIA_TYPE || []).map((item) => ({ value: String(item.value), label: item.label })),
-    [surgeryOptions],
-  );
-  const dietOptions = useMemo(
-    () => (surgeryOptions.DIET || []).map((item) => ({ value: String(item.value), label: item.label })),
-    [surgeryOptions],
-  );
-  const bloodTestOptions = useMemo(
-    () => (surgeryOptions.BLOOD_TEST_STATUS || []).map((item) => ({ value: String(item.value), label: item.label })),
-    [surgeryOptions],
-  );
-  const locationOptions = useMemo(
-    () => (surgeryOptions.SURGERY_LOCATION || []).map((item) => ({ value: String(item.value), label: item.label })),
-    [surgeryOptions],
-  );
-  const mriOptions = useMemo(
-    () => (surgeryOptions.MRI_STATUS || []).map((item) => ({ value: String(item.value), label: item.label })),
-    [surgeryOptions],
-  );
   const linkedVisit = record?.linkedVisit || null;
   const linkedDoctorOptions = useMemo(() => {
     if (!linkedVisit) return [];
@@ -410,6 +334,11 @@ export default function SubmissionRecord({ id }) {
     ? skinForm
     : (record.skinDetails?.fields || [])
       .filter((field) => field.key !== 'xyz' && String(field.label || '').trim().toLowerCase() !== 'xyz')
+      .map((field) => ({ key: field.key, label: field.label, value: field.value || '' }));
+  const dentalDisplayFields = dentalForm.length
+    ? dentalForm
+    : (record.surgeryDetails?.fields || [])
+      .filter((field) => field.key !== 'xyz' && String(field.label || '').trim().toLowerCase() !== 'xyz' && !isRetiredDentalDetailField(field))
       .map((field) => ({ key: field.key, label: field.label, value: field.value || '' }));
   // Assigned doctors, managers, and admins can view Skin/Dental department form details.
   const canViewDepartmentDetails = Boolean(
@@ -548,27 +477,23 @@ export default function SubmissionRecord({ id }) {
   async function saveSurgeryDetails() {
     try {
       const body = await api.patch(`/submissions/${id}/dental-details`, {
-        anesthesiaType: surgeryForm.anesthesiaType || '',
-        diet: surgeryForm.diet || '',
-        bloodTestStatus: surgeryForm.bloodTestStatus || '',
-        locationOfSurgery: surgeryForm.locationOfSurgery || '',
-        mri: surgeryForm.mri || '',
-        surgeryCost: surgeryForm.surgeryCost === '' ? null : Number(surgeryForm.surgeryCost),
-        followUpSessions: surgeryForm.followUpSessions === '' ? null : Number(surgeryForm.followUpSessions),
-        anyOther: surgeryForm.anyOther || '',
+        fields: dentalForm.map((field) => ({ key: field.key, value: field.value || '' })),
       });
-      const surgery = body.data || {};
-      setSurgeryForm({
-        anesthesiaType: surgery.anesthesiaType || '',
-        diet: surgery.diet || '',
-        bloodTestStatus: surgery.bloodTestStatus || '',
-        locationOfSurgery: surgery.locationOfSurgery || '',
-        mri: surgery.mri || '',
-        surgeryCost: surgery.surgeryCost == null ? '' : String(surgery.surgeryCost),
-        followUpSessions: surgery.followUpSessions == null ? '' : String(surgery.followUpSessions),
-        anyOther: surgery.anyOther || '',
-      });
-      setRecord((current) => (current ? { ...current, surgeryDetails: surgery } : current));
+      const fields = body.data?.fields || dentalForm.map((field) => ({
+        key: field.key,
+        label: field.label,
+        value: field.value || '',
+      }));
+      setDentalForm(fields.map((field) => ({
+        key: field.key,
+        label: field.label,
+        value: field.value || '',
+        placeholder: '',
+      })));
+      setRecord((current) => (current ? {
+        ...current,
+        surgeryDetails: { ...(current.surgeryDetails || {}), fields },
+      } : current));
       toast.success('Dental department details saved');
       await load();
     } catch (error) { toast.error(errorMessage(error)); }
@@ -833,7 +758,7 @@ export default function SubmissionRecord({ id }) {
             )}
           </div>
 
-          {canViewDepartmentDetails && isSurgeryVisit && (
+          {canViewDepartmentDetails && isSurgeryVisit && dentalDisplayFields.length > 0 && (
             <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
               <div className="flex items-center gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
                 <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-100 text-brand-700"><FileText size={20} /></span>
@@ -848,98 +773,40 @@ export default function SubmissionRecord({ id }) {
               </div>
               <div className="space-y-4 p-5">
                 {canEditSurgeryDetails ? (
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <SearchableSelect
-                      label="Anesthesia type"
-                      placeholder="Select anesthesia type"
-                      value={surgeryForm.anesthesiaType}
-                      onChange={(value) => setSurgeryForm((current) => ({ ...current, anesthesiaType: value ? String(value) : '' }))}
-                      options={anesthesiaOptions}
-                      allowCustom
-                    />
-                    <SearchableSelect
-                      label="Diet"
-                      placeholder="Select diet"
-                      value={surgeryForm.diet}
-                      onChange={(value) => setSurgeryForm((current) => ({ ...current, diet: value ? String(value) : '' }))}
-                      options={dietOptions}
-                      allowCustom
-                    />
-                    <SearchableSelect
-                      label="Blood test status"
-                      placeholder="Select blood test status"
-                      value={surgeryForm.bloodTestStatus}
-                      onChange={(value) => setSurgeryForm((current) => ({ ...current, bloodTestStatus: value ? String(value) : '' }))}
-                      options={bloodTestOptions}
-                      allowCustom
-                    />
-                    <SearchableSelect
-                      label="Location of procedure"
-                      placeholder="Select location of procedure"
-                      value={surgeryForm.locationOfSurgery}
-                      onChange={(value) => setSurgeryForm((current) => ({ ...current, locationOfSurgery: value ? String(value) : '' }))}
-                      options={locationOptions}
-                      allowCustom
-                    />
-                    <SearchableSelect
-                      label="MRI"
-                      placeholder="Select MRI status"
-                      value={surgeryForm.mri}
-                      onChange={(value) => setSurgeryForm((current) => ({ ...current, mri: value ? String(value) : '' }))}
-                      options={mriOptions}
-                      allowCustom
-                    />
-                    <div>
-                      <Field label="Dental cost">
-                        <TextInput
-                          type="number"
-                          min="0"
-                          step="any"
-                          value={surgeryForm.surgeryCost}
-                          onChange={(event) => setSurgeryForm((current) => ({ ...current, surgeryCost: event.target.value }))}
-                          placeholder="Enter any amount (not a payment)"
-                        />
-                      </Field>
-                      <p className="mt-1 text-xs font-bold text-amber-800">Cost is not a payment — you can enter any amount.</p>
+                  dentalDisplayFields.length ? (
+                    <div className="grid gap-3 md:grid-cols-2">
+                      {dentalDisplayFields.map((field) => (
+                        <Field key={field.key} label={field.label}>
+                          <TextInput
+                            value={field.value || ''}
+                            onChange={(event) => setDentalForm((current) => current.map((item) => (
+                              item.key === field.key ? { ...item, value: event.target.value } : item
+                            )))}
+                            placeholder={field.placeholder || `Enter ${String(field.label || '').toLowerCase()}`}
+                          />
+                        </Field>
+                      ))}
+                      <div className="md:col-span-2">
+                        <Button onClick={saveSurgeryDetails}>Save department details</Button>
+                      </div>
                     </div>
-                    <Field label="Follow-up sessions">
-                      <TextInput
-                        type="number"
-                        min="0"
-                        max="500"
-                        step="1"
-                        value={surgeryForm.followUpSessions}
-                        onChange={(event) => setSurgeryForm((current) => ({ ...current, followUpSessions: event.target.value }))}
-                        placeholder="Select follow-up sessions"
-                      />
-                    </Field>
-                    <div className="md:col-span-2">
-                      <Field label="Any other">
-                        <TextArea
-                          value={surgeryForm.anyOther}
-                          onChange={(event) => setSurgeryForm((current) => ({ ...current, anyOther: event.target.value }))}
-                          placeholder="Any other notes"
-                        />
-                      </Field>
-                    </div>
-                    <div className="md:col-span-2">
-                      <Button onClick={saveSurgeryDetails}>Save department details</Button>
-                    </div>
-                  </div>
+                  ) : (
+                    <p className="text-sm font-bold text-slate-600">
+                      No extra dental fields are configured. This form uses the same fields as Skin. Add extra fields in Form management only if you need them.
+                    </p>
+                  )
                 ) : (
                   <div className="grid gap-3 md:grid-cols-2">
-                    {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
-                      <div key={label} className="rounded-xl bg-slate-50 px-3 py-2">
-                        <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
-                        <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
-                      </div>
-                    ))}
-                    {record.surgeryDetails?.fields?.map((field) => (
-                      <div key={field.key} className="rounded-xl bg-slate-50 px-3 py-2">
-                        <p className="text-xs uppercase tracking-wide text-slate-400">{field.label}</p>
-                        <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
-                      </div>
-                    ))}
+                    {dentalDisplayFields.length ? (
+                      dentalDisplayFields.map((field) => (
+                        <div key={field.key} className="rounded-xl bg-slate-50 px-3 py-2">
+                          <p className="text-xs uppercase tracking-wide text-slate-400">{field.label}</p>
+                          <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>
+                        </div>
+                      ))
+                    ) : (
+                      <p className="md:col-span-2 text-sm font-bold text-slate-600">No additional dental fields have been configured for this visit.</p>
+                    )}
                   </div>
                 )}
               </div>
@@ -1014,16 +881,16 @@ export default function SubmissionRecord({ id }) {
               <p className="mt-1 text-sm font-bold">Doctor: {linkedVisit.doctorName || 'Not assigned'} · {linkedVisit.procedure || 'No procedure'} · {linkedVisit.formDate || '—'}</p>
             </div>
           )}
-          {(record.surgeryDetails || isSurgeryVisit) && (
-            <div className="md:col-span-2 grid gap-3 md:grid-cols-2 rounded-xl bg-slate-50 p-4">
-              <p className="md:col-span-2 text-sm font-bold text-ink-900">Dental department details</p>
-              <p className="md:col-span-2 text-sm text-amber-800">Cost is not a payment — you can enter any amount.</p>
-              {surgeryDetailRows(record.surgeryDetails).map(([label, value]) => (
-                <div key={label}><p className="text-slate-400">{label}</p><p className="font-bold text-slate-800">{value || '—'}</p></div>
-              ))}
-              {record.surgeryDetails?.fields?.map((field) => (
-                <div key={field.key}><p className="text-slate-400">{field.label}</p><p className="font-bold text-slate-800">{field.value || '—'}</p></div>
-              ))}
+          {dentalDisplayFields.length > 0 && (
+            <div className="md:col-span-2 rounded-xl bg-slate-50 p-4">
+              <p className="font-bold text-ink-900">Dental department details</p>
+              <div className="mt-3 grid gap-2 md:grid-cols-2">
+                {dentalDisplayFields.length
+                  ? dentalDisplayFields.map((field) => (
+                    <div key={field.key}><p className="text-slate-500">{field.label}</p><p className="font-bold text-slate-800">{field.value || '—'}</p></div>
+                  ))
+                  : <p className="text-sm font-bold text-slate-600">No additional dental fields have been configured for this visit.</p>}
+              </div>
             </div>
           )}
           {(record.skinDetails || isSkinVisit) && (
@@ -1093,13 +960,7 @@ export default function SubmissionRecord({ id }) {
                               <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
                             </div>
                           ))}
-                          {surgery && surgeryDetailRows(surgery).map(([label, value]) => (
-                            <div key={label} className="rounded-xl bg-teal-50 px-3 py-2">
-                              <p className="text-xs uppercase tracking-wide text-teal-700">{label}</p>
-                              <p className="mt-1 font-bold text-ink-900">{value || '—'}</p>
-                            </div>
-                          ))}
-                          {surgery?.fields?.map((field) => (
+                          {surgery?.fields?.filter((field) => !isRetiredDentalDetailField(field)).map((field) => (
                             <div key={field.key} className="rounded-xl bg-teal-50 px-3 py-2">
                               <p className="text-xs uppercase tracking-wide text-teal-700">{field.label}</p>
                               <p className="mt-1 font-bold text-ink-900">{field.value || '—'}</p>

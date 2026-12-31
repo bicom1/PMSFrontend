@@ -131,11 +131,6 @@ export function prefetchIntake(departmentCode) {
     prefetchApi(['procedures', code], '/procedures', { departmentCode: code, active: 'true' }),
     prefetchApi(['directory-doctors', code], '/directory/doctors', { departmentCode: code, limit: '100' }),
   ];
-  if (code === 'DENTAL') {
-    ['ANESTHESIA_TYPE', 'DIET', 'BLOOD_TEST_STATUS', 'SURGERY_LOCATION', 'MRI_STATUS'].forEach((type) => {
-      jobs.push(prefetchApi(['master-data', type], '/master-data', { type, active: 'true' }));
-    });
-  }
   return Promise.allSettled(jobs);
 }
 
@@ -191,6 +186,8 @@ export function clearSessionCache(key) {
 
 export function clearIntakeCaches() {
   ['SKIN', 'DENTAL'].forEach((code) => {
+    clearSessionCache(`public-intake:v5:${code}`);
+    clearSessionCache(`staff-intake:v5:${code}`);
     clearSessionCache(`public-intake:v4:${code}`);
     clearSessionCache(`staff-intake:v4:${code}`);
     clearSessionCache(`public-intake:v3:${code}`);
@@ -204,7 +201,7 @@ export function clearIntakeCaches() {
 export function prefetchPublicIntake(departmentCode) {
   const code = String(departmentCode || '').toUpperCase() === 'SKIN' ? 'SKIN' : 'DENTAL';
   return api.get(`/public/intake/${code}`).then((body) => {
-    writeSessionCache(`public-intake:v4:${code}`, body.data);
+    writeSessionCache(`public-intake:v5:${code}`, body.data);
     return body.data;
   }).catch(() => null);
 }
